@@ -54,7 +54,7 @@ const SidebarItem = memo(function SidebarItem({
   const [hovered, setHovered] = useState(false)
   const isKR = IS_KR_RE.test(item.ticker)
   const up = (quote?.changePct ?? 0) >= 0
-  const changeColor = up ? 'var(--color-positive)' : 'var(--color-negative)'
+  const changeColor = up ? 'var(--color-up)' : 'var(--color-down)'
 
   return (
     <div

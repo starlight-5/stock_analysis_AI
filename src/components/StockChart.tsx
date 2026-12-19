@@ -34,7 +34,7 @@ const CandleBar = (props: any) => {
 
   const { open, close, high, low } = payload
   const isUp = close >= open
-  const color = isUp ? '#E24B4A' : '#378ADD'   // 한국: 빨강=상승, 파랑=하락
+  const color = isUp ? '#FF4D5E' : '#4C8DFF'   // 한국: 빨강=상승, 파랑=하락 (globals.css --color-up/--color-down 과 같은 값 — SVG 속성이라 var() 대신 값)
 
   // 차트 내 좌표로 변환하기 위한 yAxis scale은 props.yAxis에 있음
   const yScale = props.yAxis?.scale

@@ -80,30 +80,23 @@ export default function HomePage() {
         <header style={{
           background: 'var(--color-background-primary)',
           borderBottom: '1px solid var(--color-border-tertiary)',
-          padding: '0 24px', height: 52,
+          padding: '0 24px', height: 56,
           display: 'flex', alignItems: 'center', gap: 16,
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-            <div style={{
-              width: 28, height: 28, borderRadius: 8,
-              background: 'linear-gradient(135deg, #3B6EFF, #7B3BFF)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14,
-            }}>📈</div>
-            <span style={{ fontSize: 16, fontWeight: 700 }}>주식 분석</span>
-          </div>
+          <span style={{ fontSize: 18, fontWeight: 800, letterSpacing: '-0.5px', flexShrink: 0 }}>주식 분석</span>
           <div style={{ flex: 1, display: 'flex', justifyContent: 'center' }}>
             <SearchBar />
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0 }}>
             <span style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>
-              Gemini AI · Alpaca · 한국투자증권
+              Gemini · Yahoo · 한국투자증권
             </span>
           </div>
         </header>
       </div>
 
       {/* ── 스크롤 콘텐츠 (fixed header 높이만큼 상단 여백) ── */}
-      <div style={{ minHeight: '100vh', background: 'var(--color-background-tertiary)', paddingBottom: 64, paddingTop: 86 }}>
+      <div style={{ minHeight: '100vh', background: 'var(--color-background-tertiary)', paddingBottom: 80, paddingTop: 90 }}>
 
         {/* ── 시장 지표 카드 ── */}
         <MarketIndicesBar market={market} />

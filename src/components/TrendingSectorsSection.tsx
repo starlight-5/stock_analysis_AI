@@ -13,9 +13,11 @@ const SECTOR_ACCENT = ['#3B6EFF', '#1DB87A', '#F5A623'] as const
 function TrendingsSkeleton() {
   return (
     <div style={{
+      width: 'calc(100% - 48px)', maxWidth: 1392, margin: '16px auto 0',
       background: 'var(--color-background-primary)',
-      borderBottom: '1px solid var(--color-border-tertiary)',
-      padding: '14px 24px 14px',
+      border: '1px solid var(--color-border-tertiary)',
+      borderRadius: 'var(--radius-card)',
+      padding: '18px 20px',
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
         <div style={{ width: 130, height: 18, borderRadius: 6, background: 'var(--color-background-secondary)' }} />
@@ -50,9 +52,11 @@ const TrendingSectorsSection = memo(function TrendingSectorsSection({
 
   return (
     <div style={{
+      width: 'calc(100% - 48px)', maxWidth: 1392, margin: '16px auto 0',
       background: 'var(--color-background-primary)',
-      borderBottom: '1px solid var(--color-border-tertiary)',
-      padding: '14px 24px 14px',
+      border: '1px solid var(--color-border-tertiary)',
+      borderRadius: 'var(--radius-card)',
+      padding: '18px 20px',
     }}>
       {/* 헤더 */}
       <div style={{
@@ -60,7 +64,7 @@ const TrendingSectorsSection = memo(function TrendingSectorsSection({
         flexWrap: 'wrap', gap: 8, marginBottom: 10,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: 14, fontWeight: 700 }}>🔥 지금 뜨는 섹터</span>
+          <span style={{ fontSize: 16, fontWeight: 700 }}>지금 뜨는 섹터</span>
           <span style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>
             ETF 2개 평균 기반 · 갱신 {updatedStr}
           </span>
@@ -100,7 +104,7 @@ const TrendingSectorsSection = memo(function TrendingSectorsSection({
       <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 2 }}>
         {data.sectors.map((sector, idx) => {
           const accent = SECTOR_ACCENT[idx % SECTOR_ACCENT.length]
-          const retColor = sector.avgReturn1M >= 0 ? 'var(--color-positive)' : 'var(--color-negative)'
+          const retColor = sector.avgReturn1M >= 0 ? 'var(--color-up)' : 'var(--color-down)'
           const hotnessLabel =
             sector.hotness === 'hot'    ? '🔥 HOT'   :
             sector.hotness === 'rising' ? '📈 급상승' : '📊 주목'
@@ -110,9 +114,8 @@ const TrendingSectorsSection = memo(function TrendingSectorsSection({
             <div key={sector.primaryEtf} style={{
               flex: '1 1 0', minWidth: 240,
               background: 'var(--color-background-secondary)',
-              border: '1px solid var(--color-border-tertiary)',
-              borderTop: `2px solid ${accent}`,
-              borderRadius: 12, padding: '12px 14px',
+              border: '1px solid var(--color-border-secondary)',
+              borderRadius: 12, padding: '14px 16px',
               display: 'flex', flexDirection: 'column', gap: 7,
             }}>
               {/* 카드 헤더 */}
@@ -120,7 +123,7 @@ const TrendingSectorsSection = memo(function TrendingSectorsSection({
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                   <span style={{ fontSize: 20, lineHeight: 1 }}>{sector.sectorEmoji}</span>
                   <div>
-                    <div style={{ fontSize: 13, fontWeight: 700 }}>{sector.sectorName}</div>
+                    <div style={{ fontSize: 15, fontWeight: 700 }}>{sector.sectorName}</div>
                     <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginTop: 1 }}>
                       {etfLabel} 평균
                       <span style={{ color: retColor, marginLeft: 5, fontWeight: 600 }}>
@@ -140,8 +143,8 @@ const TrendingSectorsSection = memo(function TrendingSectorsSection({
 
               {/* 한줄 설명 */}
               <p style={{
-                fontSize: 11, color: 'var(--color-text-secondary)',
-                lineHeight: 1.55, margin: 0,
+                fontSize: 12, color: 'var(--color-text-secondary)',
+                lineHeight: 1.6, margin: 0,
               }}>
                 {sector.description}
               </p>
