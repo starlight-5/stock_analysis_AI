@@ -1,5 +1,8 @@
 # 피처·라벨 공식 명세 (학습-서빙 공통)
 
+> 서빙(TypeScript): `src/lib/ml/indicators.ts` · `features.ts` · `model.ts`. 일치 테스트 `src/lib/ml/parity.test.ts` 는
+> `npm run build` 와 GitHub Actions(`ml-parity.yml`)에서 돈다. 공식을 바꾸면 Python·TS 를 같이 고치고 정답 파일을 다시 만든다.
+
 이 문서와 `stockml/indicators.py`, `stockml/labels.py` 가 기준이다. 3단계 TypeScript 서빙 코드는 이 공식을 그대로 옮기고,
 Python 이 만든 정답 파일과 비교한다 (피처 소수점 6자리, 확률 4자리). 공식을 바꾸면 `config.DATASET_VERSION` 을 올린다.
 
