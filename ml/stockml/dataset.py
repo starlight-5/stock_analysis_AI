@@ -99,3 +99,13 @@ def save(ds: pd.DataFrame, missing: pd.DataFrame, out_dir: Path | None = None,
     (out_dir / f"manifest_{tag}.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"저장: {path} ({len(ds):,}행) — 라벨 분포 {manifest['label_counts']}")
     return manifest
+
+
+def load_latest(version: str | None = None, in_dir: Path | None = None) -> pd.DataFrame:
+    """processed 폴더에서 같은 버전의 가장 최근 데이터셋을 읽는다."""
+    version = version or config.DATASET_VERSION
+    in_dir = in_dir or config.processed_dir()
+    files = sorted(in_dir.glob(f"dataset_{version}_*.parquet"))
+    if not files:
+        raise FileNotFoundError(f"{in_dir} 에 dataset_{version}_*.parquet 가 없습니다. 1단계 노트북을 먼저 실행하세요.")
+    return pd.read_parquet(files[-1])

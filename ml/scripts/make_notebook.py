@@ -1,4 +1,4 @@
-"""notebooks/01_data.ipynb 를 만든다. 노트북을 손으로 고치지 말고 이 파일을 고친 뒤 다시 실행한다.
+"""notebooks/01_data.ipynb, 02_train.ipynb 를 만든다. 노트북을 손으로 고치지 말고 이 파일을 고친 뒤 다시 실행한다.
 
     python scripts/make_notebook.py
 """
@@ -78,23 +78,80 @@ print(ds[['rsi', 'atr', 'adx', 'us10y', 'vix', 'per', 'roe']].isna().mean().roun
 ]
 
 
-def main():
+TRAIN_CELLS = [
+    ("md", """# 02 · 딥러닝 베이스라인 (2단계)
+
+1단계 데이터셋으로 세 모델을 워크포워드(테스트 한 해씩, purge 10일 + embargo 5일)로 비교하고, 최종 모델을 ONNX 로 내보낸다.
+
+| 모델 | 입력 |
+|---|---|
+| LightGBM | 오늘 피처 + 최근 수익률 요약 (31개) |
+| FCN 단일 주기 | 일봉 60일 × 12 + 정적 7 |
+| FCN 다중 주기 + gate | 일봉 60일 × 12, 주봉 52주 × 4 + 정적 7 |
+
+비교 대상: SPY 단순 보유, 모든 날 매수, ADX 규칙(ADX>25, +DI>−DI). 지표: 매수 정밀도, macro-F1, 비용(왕복 0.2%) 차감 수익, 최대 낙폭.
+
+**순서**: 런타임 → 런타임 유형 변경 → GPU 선택 후 위에서부터 실행 (A100 기준 약 20분).
+결과는 Drive `MyDrive/stockml/data/artifacts` 에 저장된다. 그 안의 `model_*.onnx`, `norm_*.json`, `golden_*.json`, `report_*.md` 를 저장소 `ml/artifacts/` 에 넣어 커밋한다 (원본 가격은 들어 있지 않다)."""),
+    ("code", """# 1) Drive 마운트 + 저장소 받기 + 설치
+from google.colab import drive
+drive.mount('/content/drive')
+
+REPO = 'https://github.com/starlight-5/stock_analysis_AI.git'
+BRANCH = 'feat/ml-data-pipeline'   # master 에 합친 뒤에는 'master'
+import os, subprocess
+if not os.path.exists('/content/stock_analysis_AI'):
+    subprocess.run(['git', 'clone', '-b', BRANCH, REPO, '/content/stock_analysis_AI'], check=True)
+else:
+    subprocess.run(['git', '-C', '/content/stock_analysis_AI', 'pull'], check=True)
+%pip install -q -e /content/stock_analysis_AI/ml[train]"""),
+    ("code", """# 2) 데이터 위치 + GPU 확인
+import os, torch
+os.environ['STOCKML_DATA_DIR'] = '/content/drive/MyDrive/stockml/data'
+from pathlib import Path
+from stockml import config, dataset, train
+OUT = Path(config.data_dir()) / 'artifacts'
+OUT.mkdir(parents=True, exist_ok=True)
+print('GPU:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else '없음 (CPU 는 매우 느림)')
+ds = dataset.load_latest()
+print(len(ds), '행', ds['date'].min().date(), '~', ds['date'].max().date())"""),
+    ("code", """# 3) 빠른 확인 (2024년 한 해, 2 에폭) — 코드가 도는지만 본다
+import warnings; warnings.filterwarnings('ignore')
+quick = train.run_stage2(ds, years=[2024], max_epochs=2, export_kind=None, out_dir=Path('/content/quick'))"""),
+    ("code", """# 4) 전체 워크포워드 + 최종 모델 내보내기
+out = train.run_stage2(ds, out_dir=OUT)
+out['export']['model_kind'], out['export']['val_metrics'], out['export']['onnx_vs_torch_max_abs_diff']"""),
+    ("code", """# 5) 성적표 보기
+from IPython.display import Markdown, display
+display(Markdown(Path(out['report']).read_text(encoding='utf-8')))"""),
+]
+
+
+def write_notebook(cells, name: str, gpu: bool = False) -> None:
     nb = {
         "nbformat": 4, "nbformat_minor": 5,
         "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3"},
                      "language_info": {"name": "python"}, "colab": {"provenance": []}},
         "cells": [],
     }
-    for i, (kind, src) in enumerate(CELLS):
+    if gpu:
+        nb["metadata"]["colab"]["gpuType"] = "A100"
+        nb["metadata"]["accelerator"] = "GPU"
+    for i, (kind, src) in enumerate(cells):
         cell = {"cell_type": "markdown" if kind == "md" else "code", "id": f"c{i:02d}",
                 "metadata": {}, "source": src.splitlines(keepends=True)}
         if kind == "code":
             cell.update(execution_count=None, outputs=[])
         nb["cells"].append(cell)
-    out = Path(__file__).resolve().parent.parent / "notebooks" / "01_data.ipynb"
+    out = Path(__file__).resolve().parent.parent / "notebooks" / name
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(nb, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print("wrote", out)
+
+
+def main():
+    write_notebook(CELLS, "01_data.ipynb")
+    write_notebook(TRAIN_CELLS, "02_train.ipynb", gpu=True)
 
 
 if __name__ == "__main__":
