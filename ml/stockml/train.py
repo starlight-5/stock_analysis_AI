@@ -208,6 +208,7 @@ MODEL_KINDS = ("lightgbm", "fcn_single", "fcn_multi")
 class RunResult:
     rows: list          # 표 한 줄씩: {fold, model, ...지표}
     params: dict
+    preds: pd.DataFrame | None = None   # 테스트 구간 예측 (ticker, date, fold, model, p_down, p_flat, p_up)
 
     def table(self) -> pd.DataFrame:
         return pd.DataFrame(self.rows)
@@ -219,7 +220,7 @@ def walk_forward(fs: features.FeatureSet, kinds=MODEL_KINDS, years: list[int] | 
     folds = splits.walk_forward(fs.date, fs.sample_index)
     if years:
         folds = [f for f in folds if int(f.name[-4:]) in years]
-    rows = []
+    rows, preds = [], []
     for fold in folds:
         log(f"[{fold.name}] train {len(fold.train):,} val {len(fold.val):,} test {len(fold.test):,}")
         for name, r in reference_rows(fs, fold.test).items():
@@ -235,6 +236,9 @@ def walk_forward(fs: features.FeatureSet, kinds=MODEL_KINDS, years: list[int] | 
                 gw = gw or GpuWindows(fs, norm, device)
                 m = fit_torch(kind, fs, gw, fold, max_epochs=max_epochs, log=log)
                 prob = predict_torch(m, gw, fold.test)
+            preds.append(pd.DataFrame({"ticker": fs.ticker[fold.test], "date": fs.date[fold.test],
+                                       "fold": fold.name, "model": kind, "p_down": prob[:, 0],
+                                       "p_flat": prob[:, 1], "p_up": prob[:, 2]}))
             r = evaluate(fs, fold.test, prob.argmax(1))
             rows.append({"fold": fold.name, "model": kind, **r, "train_sec": round(time.time() - t, 1)})
             log(f"  {kind:10s} precision_buy {r['precision_buy']:.3f} macroF1 {r['macro_f1']:.3f} "
@@ -242,7 +246,7 @@ def walk_forward(fs: features.FeatureSet, kinds=MODEL_KINDS, years: list[int] | 
         del gw
         if device == "cuda":
             torch.cuda.empty_cache()
-    return RunResult(rows, config.model_params())
+    return RunResult(rows, config.model_params(), pd.concat(preds, ignore_index=True) if preds else None)
 
 
 def summarize(table: pd.DataFrame) -> pd.DataFrame:
@@ -296,18 +300,21 @@ def pick_export_kind(table: pd.DataFrame) -> str:
 
 
 def run_stage2(ds: pd.DataFrame, years: list[int] | None = None, max_epochs: int | None = None,
-               export_kind: str | None = "auto", out_dir=None, log=print) -> dict:
+               export_kind: str | None = "auto", out_dir=None, log=print,
+               earnings: pd.DataFrame | None = None) -> dict:
     """워크포워드 비교 → 성적표 저장 → 최종 모델 내보내기."""
     from . import export
     out_dir = out_dir or config.artifacts_dir()
     v = export.version()
-    fs = features.build(ds)
+    fs = features.build(ds, earnings=earnings)
     res = walk_forward(fs, years=years, max_epochs=max_epochs, log=log)
     save_report(res, out_dir / f"report_{v}.md", out_dir / f"report_{v}.json",
                 f"2단계 베이스라인 성적표 ({v})")
+    if res.preds is not None:   # 손실 분석용 (data/ 아래, 커밋하지 않음)
+        res.preds.to_parquet(config.models_dir() / f"oos_{v}.parquet", index=False)
     log(summarize(res.table()).round(4).to_string())
     out = {"report": str(out_dir / f"report_{v}.md")}
     if export_kind:
         kind = pick_export_kind(res.table()) if export_kind == "auto" else export_kind
-        out["export"] = export.run(ds, kind, max_epochs=max_epochs, out_dir=out_dir, log=log)
+        out["export"] = export.run(ds, kind, max_epochs=max_epochs, out_dir=out_dir, log=log, earnings=earnings)
     return out

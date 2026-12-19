@@ -107,3 +107,55 @@ def test_norm_json_roundtrip():
     n2 = features.Norm.from_json(export.norm_json(n, "fcn_multi"))
     np.testing.assert_array_equal(n.d_std, n2.d_std)
     np.testing.assert_array_equal(n.s_mean, n2.s_mean)
+
+
+# ── m2: 실적 발표일·시장 국면 ─────────────────────────────────────────
+def test_earnings_react_date_after_close_moves_to_next_trading_day():
+    from stockml.collect import earnings
+    cal = pd.DatetimeIndex(["2026-10-30", "2026-11-02", "2026-11-03"])
+    ev = pd.DataFrame({"ticker": ["A", "B", "C"],
+                       "filing_date": pd.to_datetime(["2026-11-02", "2026-11-02", "2026-10-31"]),
+                       "accepted": pd.to_datetime(["2026-11-02 16:30", "2026-11-02 06:30", "2026-10-31 10:00"])})
+    r = earnings.react_dates(ev, cal).set_index("ticker")["react_date"]
+    assert r["A"] == pd.Timestamp("2026-11-03")   # 장 마감 후 → 다음 거래일
+    assert r["B"] == pd.Timestamp("2026-11-02")   # 장 전 → 그날
+    assert r["C"] == pd.Timestamp("2026-11-02")   # 토요일 접수 → 다음 거래일
+
+
+def test_earnings_utc_accept_time_converted_to_eastern():
+    from stockml.collect import earnings
+    sub = {"filings": {"form": ["8-K", "8-K", "10-Q"], "items": ["2.02,9.01", "5.02", "2.02"],
+                       "filingDate": ["2026-07-30"] * 3,
+                       "acceptanceDateTime": ["2026-07-30T20:30:28.000Z"] * 3}}
+    e = earnings.events_from_submissions("AAPL", sub)
+    assert len(e) == 1
+    assert e["accepted"].iat[0] == pd.Timestamp("2026-07-30 16:30:28")   # EDT = UTC−4
+
+
+def test_earnings_features_since_next_soon():
+    d = pd.bdate_range("2026-01-01", periods=200).to_numpy()
+    react = d[[10, 73, 136]]                    # 63거래일 간격 (약 91 달력일)
+    f = features.earnings_features(d, react)
+    assert np.isnan(f[5, 0]) and f[5, 3] == 0   # 첫 발표 전 → 없음
+    assert f[10, 0] == 0 and f[15, 0] == pytest.approx(5 / 63)
+    assert np.isnan(f[20, 1])                   # 반응일 1개 → 간격 모름
+    gap = (pd.Timestamp(d[73]) - pd.Timestamp(d[10])).days
+    age = (pd.Timestamp(d[130]) - pd.Timestamp(d[73])).days
+    assert f[130, 1] * 91 == pytest.approx(gap - age)
+    assert f[130, 2] == (1.0 if gap - age <= 14 else 0.0)
+    assert f[100, 2] == 0.0
+
+
+def test_market_features_do_not_look_ahead():
+    cal = export.synthetic_calendar(n=400)
+    spy = export.synthetic_series(100, is_etf=True, ticker="SPY", calendar=cal)
+    g = export.synthetic_series(1, calendar=cal)
+    fs = features.build(pd.concat([spy, g], ignore_index=True))
+    rows = np.flatnonzero(fs.ticker == "SYN1")
+    t = rows[300]
+    spy2 = spy.copy()
+    spy2.loc[spy2.index > 300, "adj_close"] *= 0.7     # t 이후 SPY 만 바꾼다
+    fs2 = features.build(pd.concat([spy2, g], ignore_index=True))
+    np.testing.assert_array_equal(fs.S[t], fs2.S[t])
+    assert np.isfinite(fs.S[t, features.STATIC.index("spy_ma200")])
+    assert len(features.STATIC) == 16

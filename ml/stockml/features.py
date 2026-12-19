@@ -1,12 +1,12 @@
 """모델 입력 피처 (공식은 SPEC.md '모델 입력' 절과 같다. 3단계 TypeScript 가 그대로 옮긴다).
 
 한 종목의 수정 일봉(adj_open/high/low/close/volume) + 지표(rsi, atr, adx, plus_di, minus_di, obv)
-+ 거시(vix, us10y) + 재무(per, roe, ps) 에서 세 종류를 만든다.
++ 거시(vix, us10y) + 재무(per, roe, ps) + 시장(SPY) + 실적 발표일(8-K 2.02 반응일) 에서 세 종류를 만든다.
 
   일봉 피처 (날마다 12개)        → 최근 60일 창  [60, 12]
   주봉 피처 (날마다 4개, 부분 주) → 최근 52주 창  [52, 4]
       완료된 주의 값 = 그 주 마지막 거래일의 값, 마지막 칸 = t 가 속한 주의 t 까지 값
-  정적 피처 (t 하루치 7개)        → [7]
+  정적 피처 (t 하루치 16개)       → [16]  기본 7 + 시장 국면 5 + 실적 4
 
 모든 값은 t 일과 그 이전 데이터만 쓴다 (미래 정보 없음).
 """
@@ -22,7 +22,13 @@ from . import config
 DAILY = ["ret1", "gap", "body", "range", "atr_pct", "rsi", "adx", "di_diff",
          "vol_ratio", "obv_slope", "ma20_dist", "ma60_dist"]
 WEEKLY = ["w_ret", "w_range", "w_vol_ratio", "ma50_dist"]
-STATIC = ["log_per", "roe", "log_ps", "has_fund", "vix", "us10y", "is_etf"]
+BASE_STATIC = ["log_per", "roe", "log_ps", "has_fund", "vix", "us10y", "is_etf"]
+MARKET = ["spy_ma200", "spy_ret20", "spy_vol20", "vix_chg5", "rel_ret20"]
+EARN = ["earn_since", "earn_next", "earn_soon", "has_earn"]
+STATIC = BASE_STATIC + MARKET + EARN
+MARKET_TICKER = "SPY"
+EARN_STALE_DAYS = 200     # 마지막 반응일이 이보다 오래되면 실적 피처 없음
+EARN_SOON_DAYS = 14       # 추정 다음 반응일까지 달력일 ≤ 14 (라벨 기간 10거래일 안팎) 이면 earn_soon = 1
 
 
 def _sma(x: np.ndarray, n: int) -> np.ndarray:
@@ -101,6 +107,18 @@ def weekly_partial_features(g: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     return feats, grp
 
 
+def _market_rows(g: pd.DataFrame) -> np.ndarray:
+    """한 종목 행 → [n, 5] 시장 피처. rel_ret20 = ln(C/C[t−20]) − spy_ret20 (같은 날짜 SPY)."""
+    n = len(g)
+    col = lambda name: g[name].to_numpy(np.float64) if name in g else np.full(n, np.nan)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        lc = np.log(g["adj_close"].to_numpy(np.float64))
+        rel = (lc - _shift(lc, 20)) - col("spy_ret20")
+    out = np.column_stack([col("spy_ma200"), col("spy_ret20"), col("spy_vol20"), col("vix_chg5"), rel])
+    out[~np.isfinite(out)] = np.nan
+    return out
+
+
 def static_features(g: pd.DataFrame) -> np.ndarray:
     """한 종목 → [n, 7]. 재무·거시가 없으면 NaN (정규화 뒤 0 이 된다)."""
     n = len(g)
@@ -119,6 +137,65 @@ def static_features(g: pd.DataFrame) -> np.ndarray:
         col("us10y"),
         is_etf,
     ])
+
+
+def market_table(ds: pd.DataFrame) -> pd.DataFrame:
+    """SPY 로 만든 날짜별 시장 국면 피처 (date → spy_ma200, spy_ret20, spy_vol20, vix_chg5, spy_lc).
+    vix 는 이미 하루 늦춘 값이고, vix_chg5 는 SPY 행 기준 5거래일 전 대비."""
+    m = ds[ds["ticker"] == MARKET_TICKER].sort_values("date")
+    if m.empty:
+        return pd.DataFrame(columns=["date", "spy_ma200", "spy_ret20", "spy_vol20", "vix_chg5", "spy_lc"])
+    c = m["adj_close"].to_numpy(np.float64)
+    lc = np.log(c)
+    r1 = np.concatenate([[np.nan], np.diff(lc)])
+    vix = m["vix"].to_numpy(np.float64) if "vix" in m else np.full(len(m), np.nan)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out = pd.DataFrame({
+            "date": m["date"].to_numpy(),
+            "spy_ma200": c / _sma(c, 200) - 1.0,
+            "spy_ret20": lc - _shift(lc, 20),
+            "spy_vol20": pd.Series(r1).rolling(20, min_periods=20).std(ddof=0).to_numpy(),
+            "vix_chg5": np.log(vix / _shift(vix, 5)),
+            "spy_lc": lc,
+        })
+    return out
+
+
+def earnings_features(dates: np.ndarray, react: np.ndarray) -> np.ndarray:
+    """한 종목: 거래일 [n] + 실적 반응일(오름차순) → [n, 4] (earn_since, earn_next, earn_soon, has_earn).
+      earn_since = (마지막 반응일 ≤ t 부터 t 까지 이 종목 거래일 수) / 63
+      earn_next  = (마지막 반응일 + 최근 4개 간격(달력일)의 중앙값 − t) 달력일 / 91, [−60, 120]일로 자름
+                   (반응일이 2개 미만이면 NaN)
+      earn_soon  = earn_next 달력일 ≤ 14 이면 1 (지났는데 안 나온 경우 포함), 아니면 0
+      has_earn   = 마지막 반응일이 있고 200 달력일 이내면 1
+    has_earn = 0 이면 앞 세 값은 NaN (earn_soon 은 0)."""
+    n = len(dates)
+    out = np.full((n, 4), np.nan)
+    out[:, 2] = 0.0
+    out[:, 3] = 0.0
+    if react is None or len(react) == 0 or n == 0:
+        return out
+    d = np.asarray(dates, dtype="datetime64[D]")
+    r = np.unique(np.asarray(react, dtype="datetime64[D]"))
+    k = np.searchsorted(r, d, side="right") - 1                      # 마지막 반응일 ≤ t 의 번호
+    has = k >= 0
+    last = np.where(has, r[np.clip(k, 0, None)], np.datetime64("NaT"))
+    age = (d - last).astype("timedelta64[D]").astype(np.float64)
+    has &= age <= EARN_STALE_DAYS
+    # 거래일 수: 이 종목 날짜 배열에서 last 의 위치
+    pos_t = np.arange(n)
+    pos_r = np.searchsorted(d, last)                                 # last 이상인 첫 거래일
+    since = (pos_t - pos_r).astype(np.float64)
+    gaps = np.diff(r).astype("timedelta64[D]").astype(np.float64)   # gaps[i] = r[i+1] − r[i]
+    nxt = np.full(n, np.nan)
+    for i in np.flatnonzero(has & (k >= 1)):
+        g = gaps[max(0, k[i] - 4):k[i]]                              # k 이하 반응일 사이 간격 최근 4개
+        nxt[i] = np.clip(np.median(g) - age[i], -60, 120)
+    out[has, 0] = since[has] / 63.0
+    out[has, 1] = nxt[has] / 91.0
+    out[:, 2] = np.where(np.isfinite(nxt) & has & (nxt <= EARN_SOON_DAYS), 1.0, 0.0)
+    out[:, 3] = has.astype(np.float64)
+    return out
 
 
 @dataclass
@@ -141,8 +218,14 @@ class FeatureSet:
         return np.flatnonzero(self.valid)
 
 
-def build(ds: pd.DataFrame, p: config.FeatureParams = config.FEATURES) -> FeatureSet:
+def build(ds: pd.DataFrame, p: config.FeatureParams = config.FEATURES,
+          earnings: pd.DataFrame | None = None) -> FeatureSet:
+    """earnings: (ticker, react_date) 표. 없으면 실적 피처는 비어 있다(has_earn=0).
+    시장 피처는 ds 안의 SPY 행으로 만든다 (SPY 가 없으면 NaN)."""
     ds = ds.sort_values(["ticker", "date"]).reset_index(drop=True)
+    mk = market_table(ds)
+    ds = ds.merge(mk, on="date", how="left")
+    ev = {} if earnings is None else {t: g["react_date"].to_numpy() for t, g in earnings.groupby("ticker")}
     Ld, Lw = p.daily_window, p.weekly_window
     Ds, Ws, Ss, Widx, Vd = [], [], [], [], []
     offset = 0
@@ -150,7 +233,8 @@ def build(ds: pd.DataFrame, p: config.FeatureParams = config.FEATURES) -> Featur
         n = len(g)
         d = daily_features(g, p.vol_lookback)
         w, grp = weekly_partial_features(g)
-        s = static_features(g)
+        s = np.concatenate([static_features(g), _market_rows(g), earnings_features(g["date"].to_numpy(),
+                                                                                   ev.get(g["ticker"].iat[0]))], axis=1)
         # 주봉 창: 직전 Lw−1 개 완료 주의 마지막 날 + 오늘
         last_idx = pd.Series(np.arange(n)).groupby(grp).max().to_numpy()
         padded = np.concatenate([np.full(Lw - 1, -1), last_idx])

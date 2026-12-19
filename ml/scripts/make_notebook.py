@@ -85,9 +85,9 @@ TRAIN_CELLS = [
 
 | 모델 | 입력 |
 |---|---|
-| LightGBM | 오늘 피처 + 최근 수익률 요약 (31개) |
-| FCN 단일 주기 | 일봉 60일 × 12 + 정적 7 |
-| FCN 다중 주기 + gate | 일봉 60일 × 12, 주봉 52주 × 4 + 정적 7 |
+| LightGBM | 오늘 피처 + 최근 수익률 요약 (40개) |
+| FCN 단일 주기 | 일봉 60일 × 12 + 정적 16 |
+| FCN 다중 주기 + gate | 일봉 60일 × 12, 주봉 52주 × 4 + 정적 16 (재무·거시 7, 시장 국면 5, 실적 발표일 4) |
 
 비교 대상: SPY 단순 보유, 모든 날 매수, ADX 규칙(ADX>25, +DI>−DI). 지표: 매수 정밀도, macro-F1, 비용(왕복 0.2%) 차감 수익, 최대 낙폭.
 
@@ -114,12 +114,19 @@ OUT = Path(config.data_dir()) / 'artifacts'
 OUT.mkdir(parents=True, exist_ok=True)
 print('GPU:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else '없음 (CPU 는 매우 느림)')
 ds = dataset.load_latest()
-print(len(ds), '행', ds['date'].min().date(), '~', ds['date'].max().date())"""),
+print(len(ds), '행', ds['date'].min().date(), '~', ds['date'].max().date())
+
+# 실적 발표일 (SEC EDGAR 8-K Item 2.02). 처음 한 번 약 5분, 이후 Drive 캐시 사용
+from google.colab import userdata
+os.environ['SEC_USER_AGENT'] = userdata.get('SEC_USER_AGENT')
+from stockml.collect import earnings
+ev = earnings.load_or_collect(ds)
+print('실적 공시', len(ev), '건')"""),
     ("code", """# 3) 빠른 확인 (2024년 한 해, 2 에폭) — 코드가 도는지만 본다
 import warnings; warnings.filterwarnings('ignore')
-quick = train.run_stage2(ds, years=[2024], max_epochs=2, export_kind=None, out_dir=Path('/content/quick'))"""),
+quick = train.run_stage2(ds, years=[2024], max_epochs=2, export_kind=None, out_dir=Path('/content/quick'), earnings=ev)"""),
     ("code", """# 4) 전체 워크포워드 + 최종 모델 내보내기
-out = train.run_stage2(ds, out_dir=OUT)
+out = train.run_stage2(ds, out_dir=OUT, earnings=ev)
 out['export']['model_kind'], out['export']['val_metrics'], out['export']['onnx_vs_torch_max_abs_diff']"""),
     ("code", """# 5) 성적표 보기
 from IPython.display import Markdown, display

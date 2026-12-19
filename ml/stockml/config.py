@@ -85,7 +85,7 @@ TRAIN = TrainParams()
 BACKTEST = BacktestParams()
 
 # 모델 버전. 피처 공식·창 길이·구조가 바뀌면 올린다. 내보내는 파일 이름은 {DATASET_VERSION}_{MODEL_VERSION}.
-MODEL_VERSION = "m1"
+MODEL_VERSION = "m2"   # m2: 시장 국면 5개 + 실적 발표일 4개 정적 피처 추가
 
 
 def all_params() -> dict:

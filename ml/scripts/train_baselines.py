@@ -14,6 +14,7 @@ warnings.filterwarnings("ignore")
 sys.stdout.reconfigure(encoding="utf-8")
 
 from stockml import config, dataset, train  # noqa: E402
+from stockml.collect import earnings  # noqa: E402
 
 
 def main():
@@ -24,9 +25,10 @@ def main():
     ap.add_argument("--out", type=Path, help="결과 폴더 (기본: ml/artifacts)")
     a = ap.parse_args()
     ds = dataset.load_latest()
+    ev = earnings.load_or_collect(ds)   # 실적 발표일 (없으면 EDGAR 에서 받음)
     out = train.run_stage2(ds, years=a.years, max_epochs=a.epochs,
                            export_kind=None if a.export == "none" else a.export,
-                           out_dir=a.out or config.artifacts_dir())
+                           out_dir=a.out or config.artifacts_dir(), earnings=ev)
     print(out["report"])
 
 

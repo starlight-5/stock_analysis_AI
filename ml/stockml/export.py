@@ -60,11 +60,19 @@ def onnx_predict(path: Path, xd, xw, xs) -> np.ndarray:
 
 
 # ── 합성 가격으로 만드는 일치 테스트 정답 ────────────────────────────
-def synthetic_series(seed: int, n: int = 420, start: str = "2023-01-02", is_etf: bool = False) -> pd.DataFrame:
-    """재현 가능한 가짜 일봉. 휴장일처럼 일부 평일을 빼서 짧은 주도 만든다."""
+def synthetic_calendar(n: int = 420, start: str = "2023-01-02", seed: int = 0) -> pd.DatetimeIndex:
+    """재현 가능한 가짜 거래일. 휴장일처럼 일부 평일을 빼서 짧은 주도 만든다."""
     rng = np.random.default_rng(seed)
     days = pd.bdate_range(start, periods=int(n * 1.05))
-    days = days[np.sort(rng.choice(len(days), n, replace=False))]
+    return days[np.sort(rng.choice(len(days), n, replace=False))]
+
+
+def synthetic_series(seed: int, n: int = 420, start: str = "2023-01-02", is_etf: bool = False,
+                     ticker: str | None = None, calendar: pd.DatetimeIndex | None = None) -> pd.DataFrame:
+    """재현 가능한 가짜 일봉 (같은 calendar 를 주면 여러 종목이 같은 날짜를 쓴다)."""
+    days = calendar if calendar is not None else synthetic_calendar(n, start, seed)
+    n = len(days)
+    rng = np.random.default_rng(seed + 1000)
     ret = rng.normal(0.0004, 0.018, n)
     close = 100.0 * np.exp(np.cumsum(ret))
     open_ = close * np.exp(rng.normal(0, 0.006, n))
@@ -72,7 +80,7 @@ def synthetic_series(seed: int, n: int = 420, start: str = "2023-01-02", is_etf:
     low = np.minimum(open_, close) * (1 - np.abs(rng.normal(0, 0.008, n)))
     vol = np.round(rng.lognormal(15, 0.4, n))
     vol[rng.choice(n, 3, replace=False)] = 0.0            # 거래량 0 인 날도 넣는다
-    g = pd.DataFrame({"ticker": f"SYN{seed}", "date": days, "adj_open": open_, "adj_high": high,
+    g = pd.DataFrame({"ticker": ticker or f"SYN{seed}", "date": days, "adj_open": open_, "adj_high": high,
                       "adj_low": low, "adj_close": close, "adj_volume": vol})
     g["vix"] = 15 + 5 * np.sin(np.arange(n) / 30)
     g["us10y"] = 4 + 0.3 * np.cos(np.arange(n) / 50)
@@ -92,37 +100,62 @@ def synthetic_series(seed: int, n: int = 420, start: str = "2023-01-02", is_etf:
     return g
 
 
+def synthetic_earnings(ticker: str, calendar: pd.DatetimeIndex, seed: int) -> pd.DataFrame:
+    """약 63거래일(±3) 간격 반응일. 마지막 것은 데이터 끝에서 조금 떨어지게 해 '곧 발표' 구간도 생긴다."""
+    rng = np.random.default_rng(seed + 2000)
+    i, out = 20, []
+    while i < len(calendar) - 15:
+        out.append(calendar[i])
+        i += 63 + int(rng.integers(-3, 4))
+    return pd.DataFrame({"ticker": ticker, "react_date": out})
+
+
 def _r(a, d):
     a = np.asarray(a, dtype=np.float64)
     return [None if not np.isfinite(v) else round(float(v), d) for v in a.ravel()]
 
 
+def _fmt_dates(x) -> list[str]:
+    return [d.strftime("%Y-%m-%d") for d in pd.to_datetime(pd.Series(x))]
+
+
+PRICE_COLS = ("adj_open", "adj_high", "adj_low", "adj_close", "adj_volume")
+
+
 def golden(model: torch.nn.Module, norm: features.Norm, onnx_path: Path, last_k: int = 5) -> dict:
+    """합성 SPY(시장) + 합성 종목 3개(1개는 ETF). 종목마다 SPY 와 함께 피처를 만든다."""
+    cal = synthetic_calendar()
+    spy = synthetic_series(100, is_etf=True, ticker="SPY", calendar=cal)
     cases = []
     for seed, etf in ((1, False), (2, False), (3, True)):
-        g = synthetic_series(seed, is_etf=etf)
-        fs = features.build(g)
-        idx = np.flatnonzero(fs.valid)[-last_k:]
+        name = f"SYN{seed}"
+        g = synthetic_series(seed, is_etf=etf, calendar=cal)
+        ev = pd.DataFrame(columns=["ticker", "react_date"]) if etf else synthetic_earnings(name, cal, seed)
+        fs = features.build(pd.concat([spy, g], ignore_index=True), earnings=ev)
+        rows = np.flatnonzero(fs.ticker == name)
+        off = rows[0]
+        idx = rows[fs.valid[rows]][-last_k:]
         xd, xw, xs = features.windows(fs, idx, norm)
         p_onnx = onnx_predict(onnx_path, xd, xw, xs)
         with torch.no_grad():
             p_torch = model.cpu().eval()(torch.from_numpy(xd), torch.from_numpy(xw), torch.from_numpy(xs)).numpy()
+        sl = slice(off, off + len(rows))
         cases.append({
-            "name": f"SYN{seed}" + ("_etf" if etf else ""),
+            "name": name + ("_etf" if etf else ""),
             "input": {
-                "date": [d.strftime("%Y-%m-%d") for d in pd.to_datetime(g["date"])],
-                **{k: _r(g[k], 10) for k in ("adj_open", "adj_high", "adj_low", "adj_close", "adj_volume",
-                                             "vix", "us10y", "per", "roe", "ps")},
+                "date": _fmt_dates(g["date"]),
+                **{k: _r(g[k], 10) for k in PRICE_COLS + ("vix", "us10y", "per", "roe", "ps")},
                 "is_etf": bool(etf),
+                "earnings_react_dates": _fmt_dates(ev["react_date"]),
             },
             "expected": {
                 "indicators": {k: _r(g[k], 6) for k in ("rsi", "atr", "adx", "plus_di", "minus_di", "obv")},
-                "daily_features": {n: _r(fs.D[:, i].astype(np.float64), 6) for i, n in enumerate(features.DAILY)},
-                "weekly_features": {n: _r(fs.W[:, i].astype(np.float64), 6) for i, n in enumerate(features.WEEKLY)},
-                "static_features": {n: _r(fs.S[:, i].astype(np.float64), 6) for i, n in enumerate(features.STATIC)},
-                "first_valid_index": int(np.flatnonzero(fs.valid)[0]),
-                "predict_index": idx.tolist(),
-                "weekly_window_index": fs.widx[idx].tolist(),
+                "daily_features": {n: _r(fs.D[sl, i].astype(np.float64), 6) for i, n in enumerate(features.DAILY)},
+                "weekly_features": {n: _r(fs.W[sl, i].astype(np.float64), 6) for i, n in enumerate(features.WEEKLY)},
+                "static_features": {n: _r(fs.S[sl, i].astype(np.float64), 6) for i, n in enumerate(features.STATIC)},
+                "first_valid_index": int(np.flatnonzero(fs.valid[sl])[0]),
+                "predict_index": (idx - off).tolist(),
+                "weekly_window_index": (fs.widx[idx] - off).tolist(),
                 "normalized_last": {"daily": _r(xd[-1], 6), "weekly": _r(xw[-1], 6), "static": _r(xs[-1], 6)},
                 "probs": [_r(p, 4) for p in p_onnx],
                 "max_abs_diff_onnx_vs_torch": float(np.abs(p_onnx - p_torch).max()),
@@ -131,7 +164,10 @@ def golden(model: torch.nn.Module, norm: features.Norm, onnx_path: Path, last_k:
     return {
         "version": version(),
         "tolerance": {"features": 1e-6, "probs": 1e-4},
-        "note": "합성 가격. 지표·피처는 소수 6자리, 확률은 4자리까지 같아야 한다. null = NaN.",
+        "note": "합성 가격. 지표·피처는 소수 6자리, 확률은 4자리까지 같아야 한다. null = NaN. "
+                "시장 피처는 market(합성 SPY) 로 만든다.",
+        "market": {"ticker": "SPY", "date": _fmt_dates(spy["date"]),
+                   **{k: _r(spy[k], 10) for k in PRICE_COLS + ("vix",)}},
         "cases": cases,
     }
 
@@ -141,12 +177,12 @@ def sha256(path: Path) -> str:
 
 
 def run(ds: pd.DataFrame, kind: str, max_epochs: int | None = None, out_dir: Path | None = None,
-        device=None, log=print) -> dict:
+        device=None, log=print, earnings: pd.DataFrame | None = None) -> dict:
     """마지막 날까지 전부 학습(끝 1년은 조기 종료용) → 내보내기 → 검증."""
     out_dir = out_dir or config.artifacts_dir()
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
     v = version()
-    fs = features.build(ds)
+    fs = features.build(ds, earnings=earnings)
     fold = splits.final_fold(fs.date, fs.sample_index)
     log(f"[final] {kind} train {len(fold.train):,} val {len(fold.val):,}")
     norm = features.Norm.fit(fs, fold.train)
