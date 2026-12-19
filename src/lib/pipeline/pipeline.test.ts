@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest'
+import { addDays, easternNow, seededRandom, tradeDate } from './dates'
+import { macroAsOf, valuation, type PriceLike } from './assemble'
+import { tripleBarrier } from './outcome'
+import { pickCandidates, type Prediction } from './predict'
+import { scorecard } from './scorecard'
+import { mailHtml } from './mail'
+
+describe('거래일 계산', () => {
+  it('동부 17시 전이면 전날, 주말이면 금요일', () => {
+    expect(tradeDate(new Date('2026-12-21T22:10:00Z'))).toBe('2026-12-21') // 월 17:10 ET
+    expect(tradeDate(new Date('2026-12-22T02:10:00Z'))).toBe('2026-12-21') // 월 21:10 ET
+    expect(tradeDate(new Date('2026-12-21T15:00:00Z'))).toBe('2026-12-18') // 월 10시 ET → 금
+    expect(tradeDate(new Date('2026-12-19T23:10:00Z'))).toBe('2026-12-18') // 토
+  })
+  it('서머타임', () => {
+    expect(easternNow(new Date('2026-07-01T21:30:00Z'))).toEqual({ date: '2026-07-01', hour: 17 })
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01')
+  })
+  it('날짜 시드 난수는 같은 날 같은 값', () => {
+    expect(seededRandom('2026-12-18')()).toBe(seededRandom('2026-12-18')())
+    expect(seededRandom('2026-12-18')()).not.toBe(seededRandom('2026-12-19')())
+  })
+})
+
+const bar = (date: string, close: number, extra: Partial<PriceLike> = {}): PriceLike =>
+  ({ date, open: close, high: close, low: close, close, volume: 1, closeRaw: close, splitFactor: 1, ...extra })
+
+describe('DB 행 → 입력', () => {
+  it('거시 값은 그날보다 앞선 날짜 것', () => {
+    const m = macroAsOf(['2026-01-02', '2026-01-05'], [{ date: '2026-01-02', vix: 10, us10y: 4 }, { date: '2026-01-01', vix: 9, us10y: 3 }])
+    expect(m.vix).toEqual([9, 10])
+  })
+  it('분할 뒤 주식 수를 보정한 시가총액과 PER', () => {
+    const prices = [bar('2026-01-02', 100), bar('2026-01-05', 50, { splitFactor: 2 })]
+    const f = { niTtm: 10, revenueTtm: 100, epsTtm: 1, equity: 50, shares: 1, sharesEnd: '2026-01-02' }
+    const v = valuation(prices, new Map(prices.map((p) => [p.date, { date: p.date, ...f }])))
+    expect(v[1].mc).toBe(100) // 50 × 1주 × 2
+    expect(v[1].per).toBe(10)
+    expect(v[1].roe).toBe(0.2)
+  })
+})
+
+describe('결과 확정 (트리플 배리어)', () => {
+  const flat = (n: number) => Array.from({ length: n }, (_, i) => ({ open: 100, high: 100.5, low: 99.5, close: 100, i }))
+  it('목표가 먼저, 갭 상승은 시가 체결', () => {
+    const b = flat(11); b[3] = { ...b[3], open: 105, high: 106 }
+    const o = tripleBarrier(b, 2)!
+    expect(o).toMatchObject({ label: 1, hitDay: 3 })
+    expect(o.exitReturn).toBeCloseTo(0.05, 12)
+  })
+  it('같은 날 둘 다 닿으면 손절', () => {
+    const b = flat(11); b[2] = { ...b[2], high: 110, low: 90 }
+    expect(tripleBarrier(b, 2)?.label).toBe(-1)
+  })
+  it('10일 동안 안 닿으면 시간 초과, 모자라면 대기', () => {
+    expect(tripleBarrier(flat(11), 2)).toEqual({ label: 0, hitDay: 10, exitReturn: 0 })
+    expect(tripleBarrier(flat(10), 2)).toBeNull()
+  })
+})
+
+describe('후보·성적표·메일', () => {
+  const p = (ticker: string, pUp: number, hold = false): Prediction => ({
+    ticker, date: '2026-12-18', modelVersion: 'v1_m2', pUp, pFlat: 0, pDown: 0, hold, holdReason: hold ? 'x' : null, adxRule: false, close: 1, atr: 1,
+  })
+  it('보류 제외 상위 4 + 겹치지 않는 무작위 4', () => {
+    const preds = [p('A', 0.9, true), ...'BCDEFGHIJKLM'.split('').map((t, i) => p(t, 0.5 - i * 0.01))]
+    const c = pickCandidates(preds, '2026-12-18')
+    expect(c.filter((x) => x.source === 'dl_top').map((x) => x.ticker)).toEqual(['B', 'C', 'D', 'E'])
+    expect(new Set(c.map((x) => x.ticker)).size).toBe(8)
+    expect(c.some((x) => x.ticker === 'A')).toBe(false)
+    expect(pickCandidates(preds, '2026-12-18')).toEqual(c)
+  })
+  it('성적표 묶음', () => {
+    const s = scorecard([
+      { date: 'd', ticker: 'A', label: 1, exitReturn: 0.04, source: 'dl_top', score: 3, adxRule: false },
+      { date: 'd', ticker: 'B', label: -1, exitReturn: -0.02, source: 'random', score: -2, adxRule: true },
+    ])
+    expect(s.find((x) => x.key === 'both')).toMatchObject({ n: 1, hitRate: 1 })
+    expect(s.find((x) => x.key === 'all')).toMatchObject({ n: 2, hitRate: 0.5, avgReturn: 0.01 })
+  })
+  it('메일 본문은 HTML 을 이스케이프한다', () => {
+    const h = mailHtml({ date: '2026-12-18', candidates: [{ ticker: 'A', source: 'dl_top', pUp: 0.3, score: 2, summary: '<b>x</b>', hallucinationRate: 0 }], holds: [], scorecard: [], notes: [], adminUrl: null })
+    expect(h).toContain('&lt;b&gt;x&lt;/b&gt;')
+  })
+})

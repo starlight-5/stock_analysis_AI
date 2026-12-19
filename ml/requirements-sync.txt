@@ -1,0 +1,8 @@
+# ml/scripts/sync_db.py (GitHub Actions ml-sync.yml) 용 고정 버전. 로컬 venv(Python 3.12)에서 확인한 버전.
+numpy==2.5.5
+pandas==3.1.2
+pyarrow==26.0.1
+requests==2.34.2
+python-dotenv==1.2.4
+psycopg==3.3.10
+psycopg-binary==3.3.10

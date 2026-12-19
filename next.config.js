@@ -7,6 +7,12 @@ const nextConfig = {
   serverExternalPackages: ['onnxruntime-web'],
   // 모델 파일과 wasm 은 코드에서 경로로 읽으므로 함수 파일에 직접 넣는다 (서빙 모델 버전: src/lib/ml/model.ts)
   outputFileTracingIncludes: {
+    '/api/cron/ml-daily': [
+      './ml/artifacts/*_v1_m2.onnx',
+      './ml/artifacts/norm_v1_m2.json',
+      './node_modules/onnxruntime-web/dist/ort.node.min.mjs',
+      './node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm',
+    ],
     '/api/admin/ml/**': [
       './ml/artifacts/*_v1_m2.onnx',
       './ml/artifacts/norm_v1_m2.json',
