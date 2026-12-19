@@ -11,14 +11,14 @@ export const M_DOWN = 1
 
 /** bars[0] = 예측일, 이후 최소 HORIZON 개 필요. 모자라면 null (아직 확정 안 됨) */
 export function tripleBarrier(bars: Bar[], atr: number, k = K_UP, m = M_DOWN, horizon = HORIZON): Outcome | null {
-  if (bars.length < horizon + 1 || !(atr > 0)) return null
+  if (bars.length < horizon + 1 || Number.isNaN(atr) || atr <= 0) return null
   const c0 = bars[0].close
   const up = c0 + k * atr
   const dn = c0 - m * atr
   for (let j = 1; j <= horizon; j++) {
     const b = bars[j]
-    if (b.low <= dn) return { label: -1, hitDay: j, exitReturn: (b.open <= dn ? b.open : dn) / c0 - 1 }
-    if (b.high >= up) return { label: 1, hitDay: j, exitReturn: (b.open >= up ? b.open : up) / c0 - 1 }
+    if (b.low <= dn) return { label: -1, hitDay: j, exitReturn: Math.min(b.open, dn) / c0 - 1 }
+    if (b.high >= up) return { label: 1, hitDay: j, exitReturn: Math.max(b.open, up) / c0 - 1 }
   }
   return { label: 0, hitDay: horizon, exitReturn: bars[horizon].close / c0 - 1 }
 }

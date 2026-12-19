@@ -100,49 +100,63 @@ export async function runDaily(opts: { now?: Date; budgetMs?: number; date?: str
 }
 
 // ── 가격 ─────────────────────────────────────────────────────────────
+type FetchOutcome = 'ok' | 'stop' | 'holiday' | 'wait'
+
+/** 한 종목을 받아 DB 에 쓴다. SPY 에 그날이 없으면 기다리거나(아직 미갱신) 휴장으로 끝낸다. */
+async function fetchOne(t: string, ctx: {
+  date: string; start: string; token: string; late: boolean; p: Progress; noData: Set<string>; say: (s: string) => void
+}): Promise<FetchOutcome> {
+  const { date, p, noData, say } = ctx
+  let rows
+  try {
+    rows = await fetchWindow(t, ctx.start, ctx.token)
+  } catch (err) {
+    if (err instanceof RateLimited) { say('Tiingo 한도 초과 응답 — 다음 호출에서'); return 'stop' }
+    p.priceErrors = { ...p.priceErrors, [t]: (err as Error).message.slice(0, 200) }
+    noData.add(t)
+    return 'ok'
+  }
+  const hasDay = rows.some((r) => r.date === date)
+  if (t === 'SPY' && !hasDay) {
+    if (ctx.late) { say(`SPY 에 ${date} 가 없음 — 휴장일`); return 'holiday' }
+    say(`Tiingo 에 아직 ${date} 종가가 없음 — 다음 호출에서 다시`)
+    return 'wait'
+  }
+  await prisma.$transaction([
+    prisma.mlPrice.deleteMany({ where: { ticker: t } }),
+    prisma.mlPrice.createMany({ data: rows.filter((r) => r.date <= date) }),
+  ])
+  if (!hasDay) noData.add(t)
+  return 'ok'
+}
+
 async function stepPrices(date: string, now: Date, p: Progress, say: (s: string) => void, left: () => number) {
   const token = process.env.TIINGO_API_KEY
   if (!token) throw new Error('TIINGO_API_KEY 없음')
-  const start = addDays(date, -WINDOW_DAYS)
   const latest = await prisma.mlPrice.groupBy({ by: ['ticker'], _max: { date: true } })
   const have = new Map(latest.map((r) => [r.ticker, r._max.date ?? '']))
   const noData = new Set(p.noData ?? [])
   const todo = ALL_TICKERS.filter((t) => (have.get(t) ?? '') < date && !noData.has(t))
   const e = easternNow(now)
-  const late = e.date > date || e.hour >= 20 // 동부 20시가 지나도 SPY 에 그날이 없으면 휴장으로 본다
+  // 동부 20시가 지나도 SPY 에 그날이 없으면 휴장으로 본다
+  const ctx = { date, start: addDays(date, -WINDOW_DAYS), token, late: e.date > date || e.hour >= 20, p, noData, say }
 
-  const hourAgo = Date.now() - 3600_000
-  p.tiingoCalls = (p.tiingoCalls ?? []).filter((c) => Date.parse(c) > hourAgo)
-  let fetched = 0
-  for (const t of todo) {
-    if (p.tiingoCalls.length >= TIINGO_PER_HOUR) { say(`Tiingo 시간당 한도 — 남은 ${todo.length - fetched}종목은 다음 호출에서`); return 'wait' }
-    if (left() < 20_000) { say('시간 예산 소진 — 다음 호출에서 이어서'); return 'wait' }
-    p.tiingoCalls.push(new Date().toISOString())
-    let rows
-    try {
-      rows = await fetchWindow(t, start, token)
-    } catch (err) {
-      if (err instanceof RateLimited) { say('Tiingo 한도 초과 응답 — 다음 호출에서'); return 'wait' }
-      p.priceErrors = { ...p.priceErrors, [t]: (err as Error).message.slice(0, 200) }
-      noData.add(t)
-      continue
-    }
-    fetched++
-    const hasDay = rows.some((r) => r.date === date)
-    if (t === 'SPY' && !hasDay) {
-      if (late) { say(`SPY 에 ${date} 가 없음 — 휴장일`); return 'holiday' }
-      say(`Tiingo 에 아직 ${date} 종가가 없음 — 다음 호출에서 다시`)
+  const hourAgo = Date.now() - 3_600_000
+  const calls = (p.tiingoCalls ?? []).filter((c) => Date.parse(c) > hourAgo)
+  p.tiingoCalls = calls
+  for (const [i, t] of todo.entries()) {
+    if (calls.length >= TIINGO_PER_HOUR || left() < 20_000) {
+      say(`Tiingo 시간당 한도 또는 시간 예산 — 남은 ${todo.length - i}종목은 다음 호출에서`)
+      p.noData = [...noData]
       return 'wait'
     }
-    rows = rows.filter((r) => r.date <= date)
-    await prisma.$transaction([
-      prisma.mlPrice.deleteMany({ where: { ticker: t } }),
-      prisma.mlPrice.createMany({ data: rows }),
-    ])
-    if (!hasDay) noData.add(t)
+    calls.push(new Date().toISOString())
+    const r = await fetchOne(t, ctx)
+    if (r !== 'ok') { p.noData = [...noData]; return r === 'stop' ? 'wait' : r }
   }
   p.noData = [...noData]
-  say(`가격 ${fetched}종목 받음${p.noData.length ? `, 그날 가격 없음: ${p.noData.join(' ')}` : ''}`)
+  const missing = p.noData.length ? ', 그날 가격 없음: ' + p.noData.join(' ') : ''
+  say(`가격 ${todo.length}종목 받음${missing}`)
   return 'ok'
 }
 
@@ -192,7 +206,8 @@ async function stepPredict(date: string, p: Progress, say: (s: string) => void) 
   await prisma.mlCandidate.deleteMany({ where: { date } })
   await prisma.mlCandidate.createMany({ data: cands.map((c) => ({ ...c, date })) })
   const holds = predictions.filter((x) => x.hold).map((x) => x.ticker)
-  say(`예측 ${predictions.length}종목 (창 부족 ${skipped.length}, 판단 보류 ${holds.length}${holds.length ? `: ${holds.join(' ')}` : ''}) → 후보 ${cands.map((c) => c.ticker).join(' ')}`)
+  const holdList = holds.length ? ': ' + holds.join(' ') : ''
+  say(`예측 ${predictions.length}종목 (창 부족 ${skipped.length}, 판단 보류 ${holds.length}${holdList}) → 후보 ${cands.map((c) => c.ticker).join(' ')}`)
 }
 
 // ── 토론 ─────────────────────────────────────────────────────────────
@@ -265,7 +280,7 @@ export async function stepOutcomes(date: string, say: (s: string) => void) {
   const resolved = new Set((await prisma.mlOutcome.findMany({ select: { date: true, ticker: true } })).map((o) => `${o.date}|${o.ticker}`))
   const open = pending.filter((x) => !resolved.has(`${x.date}|${x.ticker}`))
   if (!open.length) return
-  const from = open.reduce((m, x) => (x.date < m ? x.date : m), date)
+  const from = open.map((x) => x.date).sort((a, b) => a.localeCompare(b))[0]
   const prices = await prisma.mlPrice.findMany({
     where: { date: { gte: from }, ticker: { in: [...new Set(open.map((x) => x.ticker))] } },
     select: { ticker: true, date: true, open: true, high: true, low: true, close: true },

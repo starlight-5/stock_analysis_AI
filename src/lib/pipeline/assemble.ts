@@ -89,7 +89,7 @@ export function assembleInput(args: {
       vix: m.vix, us10y: m.us10y,
       per: val.map((v) => v.per), roe: val.map((v) => v.roe), ps: val.map((v) => v.ps),
       is_etf: etf,
-      earnings_react_dates: [...new Set(args.earnings)].filter((d) => d <= asOf).sort(),
+      earnings_react_dates: [...new Set(args.earnings)].filter((d) => d <= asOf).sort((a, b) => a.localeCompare(b)),
     },
     market: { date: spyRows.map((p) => p.date), close: spyRows.map((p) => p.close), vix: sm.vix },
     fundamentals: {

@@ -35,10 +35,14 @@ const STATUS: Record<string, [string, string]> = {
 }
 const pct = (x: number | null | undefined, d = 1) => (x == null || !Number.isFinite(x) ? '—' : `${(x * 100).toFixed(d)}%`)
 const sgn = (x: number) => `${x > 0 ? '+' : ''}${x}`
-const scoreColor = (s: number) => (s > 0 ? 'var(--color-up)' : s < 0 ? 'var(--color-down)' : 'var(--color-text-secondary)')
+const scoreColor = (s: number) => {
+  if (s > 0) return 'var(--color-up)'
+  if (s < 0) return 'var(--color-down)'
+  return 'var(--color-text-secondary)'
+}
 const LABEL: Record<number, string> = { 1: '목표가 먼저', 0: '시간 초과', [-1]: '손절가 먼저' }
 
-function Badge({ status }: { status: string }) {
+function Badge({ status }: Readonly<{ status: string }>) {
   const [label, c] = STATUS[status] ?? [status, '#9CA3AF']
   return <span style={{ fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 20, color: c, background: `${c}1F` }}>{label}</span>
 }
@@ -60,11 +64,11 @@ function MlDaily() {
   const loadList = () => fetch('/api/admin/ml/daily').then((r) => r.json()).then((j) => {
     setRuns(j.runs ?? []); setCard(j.scorecard ?? []); setResolved(j.resolved ?? 0)
   })
-  useEffect(() => { loadList() }, [])
+  useEffect(() => { void loadList() }, [])
   useEffect(() => {
     if (!date) return
     setDay(null)
-    fetch(`/api/admin/ml/daily?date=${date}`).then((r) => r.json()).then(setDay)
+    fetch(`/api/admin/ml/daily?date=${date}`).then((r) => r.json()).then(setDay).catch(() => setDay(null))
   }, [date])
 
   const resume = async () => {
@@ -194,10 +198,10 @@ function MlDaily() {
   )
 }
 
-function Detail({ s, ops }: { s: Summary; ops: Opinion[] }) {
+function Detail({ s, ops }: Readonly<{ s: Summary; ops: Opinion[] }>) {
   const list = (title: string, xs: string[]) => xs.length > 0 && (
     <div style={{ marginBottom: 8 }}><b style={{ fontSize: 12 }}>{title}</b>
-      <ul style={{ margin: '4px 0 0 18px', padding: 0, fontSize: 13 }}>{xs.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
+      <ul style={{ margin: '4px 0 0 18px', padding: 0, fontSize: 13 }}>{xs.map((x) => <li key={x}>{x}</li>)}</ul></div>
   )
   return (
     <div style={{ display: 'grid', gap: 10 }}>

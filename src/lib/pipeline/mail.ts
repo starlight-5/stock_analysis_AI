@@ -16,8 +16,12 @@ export interface MailData {
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
-const pct = (x: number | null, d = 1) => (x === null ? '—' : `${(x * 100).toFixed(d)}%`)
-const signedPct = (x: number | null) => (x === null ? '—' : `${x >= 0 ? '+' : ''}${(x * 100).toFixed(2)}%`)
+const ok = (x: number | null): x is number => x !== null && Number.isFinite(x)
+const pct = (x: number | null, d = 1) => (ok(x) ? (x * 100).toFixed(d) + '%' : '—')
+const plus = (x: number) => (x > 0 ? '+' : '')
+const signedPct = (x: number | null) => (ok(x) ? plus(x) + (x * 100).toFixed(2) + '%' : '—')
+const scoreText = (s: number | null) => (s === null ? '토론 실패' : plus(s) + String(s))
+const sourceText = (s: string) => (s === 'dl_top' ? '딥러닝 상위' : '무작위')
 
 export function mailSubject(d: MailData): string {
   const done = d.candidates.filter((c) => c.score !== null).length
@@ -29,16 +33,15 @@ export function mailHtml(d: MailData): string {
   const th = `${td};text-align:left;color:#666;font-weight:600`
   const rows = d.candidates.map((c) => `<tr>
     <td style="${td}"><b>${esc(c.ticker)}</b></td>
-    <td style="${td}">${c.source === 'dl_top' ? '딥러닝 상위' : '무작위'}</td>
+    <td style="${td}">${sourceText(c.source)}</td>
     <td style="${td}">${pct(c.pUp)}</td>
-    <td style="${td}">${c.score === null ? '토론 실패' : `${c.score > 0 ? '+' : ''}${c.score}`}</td>
+    <td style="${td}">${scoreText(c.score)}</td>
     <td style="${td}">${pct(c.hallucinationRate)}</td>
     <td style="${td}">${esc(c.summary ?? '')}</td></tr>`).join('')
   const sc = d.scorecard.map((s) => `<tr><td style="${td}">${esc(s.name)}</td><td style="${td}">${s.n}</td>
     <td style="${td}">${pct(s.hitRate)}</td><td style="${td}">${signedPct(s.avgReturn)}</td></tr>`).join('')
-  const holds = d.holds.length
-    ? `<p style="font-size:13px"><b>판단 보류</b> (모델 입력이 학습 범위 밖): ${d.holds.map((h) => `${esc(h.ticker)} — ${esc(h.reason)}`).join('; ')}</p>`
-    : ''
+  const holdList = d.holds.map((h) => esc(h.ticker) + ' — ' + esc(h.reason)).join('; ')
+  const holds = d.holds.length ? `<p style="font-size:13px"><b>판단 보류</b> (모델 입력이 학습 범위 밖): ${holdList}</p>` : ''
   const notes = d.notes.length ? `<p style="font-size:12px;color:#a60">${d.notes.map(esc).join('<br>')}</p>` : ''
   const link = d.adminUrl ? `<p><a href="${esc(d.adminUrl)}">관리자 화면에서 토론 전문 보기</a></p>` : ''
   return `<div style="font-family:-apple-system,'Malgun Gothic',sans-serif;max-width:760px">

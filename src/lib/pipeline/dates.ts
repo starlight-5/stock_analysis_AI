@@ -30,7 +30,7 @@ export function tradeDate(now: Date): string {
 /** 날짜 문자열로 만든 결정적 난수 (무작위 후보를 다시 돌려도 같게) */
 export function seededRandom(seed: string): () => number {
   let h = 2166136261
-  for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 16777619)
+  for (const ch of seed) h = Math.imul(h ^ (ch.codePointAt(0) ?? 0), 16777619)
   let s = h >>> 0
   return () => {
     s = (s + 0x6d2b79f5) >>> 0
