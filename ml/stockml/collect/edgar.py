@@ -27,14 +27,41 @@ from ..universe import to_sec
 TICKER_MAP_URL = "https://www.sec.gov/files/company_tickers.json"
 FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 
+# 회사가 기간마다 다른 개념 이름을 쓰므로(예: 2018년 회계기준 변경으로 SalesRevenueNet → RevenueFromContract...)
+# 목록의 개념을 모두 모으고, 같은 기간 값이 겹치면 앞쪽(우선순위 높은) 개념을 쓴다.
 FLOW_CONCEPTS = {
-    "net_income": ["NetIncomeLoss"],
-    "revenue": ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet"],
-    "eps_diluted": ["EarningsPerShareDiluted"],
+    "net_income": ["NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic", "ProfitLoss"],
+    "revenue": ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax",
+                "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueNet",
+                "SalesRevenueGoodsNet", "RevenuesNetOfInterestExpense"],
+    "eps_diluted": ["EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted", "EarningsPerShareBasic"],
 }
-INSTANT_CONCEPTS = {"equity": ("us-gaap", ["StockholdersEquity"]),
-                    "shares": ("dei", ["EntityCommonStockSharesOutstanding"])}
+# (taxonomy, concept, 흐름 개념이면 True → 기간 끝 날짜를 시점으로 사용)
+INSTANT_CONCEPTS = {
+    "equity": [("us-gaap", "StockholdersEquity", False),
+               ("us-gaap", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", False)],
+    "shares": [("dei", "EntityCommonStockSharesOutstanding", False),
+               ("us-gaap", "CommonStockSharesOutstanding", False),
+               ("us-gaap", "WeightedAverageNumberOfDilutedSharesOutstanding", True)],
+}
 FORMS = {"10-Q", "10-K", "10-Q/A", "10-K/A", "20-F", "40-F"}
+
+# 지주회사 재편·재상장으로 SEC 등록번호(CIK)가 바뀐 종목. 종목코드 → 새 CIK 만 받으면 재편 이후 공시만 남으므로
+# 이전 법인의 CIK 도 받아 합친다 (주식은 1:1 로 교환돼 주식수·주당 값이 이어진다).
+# 같은 기간 값이 두 법인에 모두 있으면 아래 정리 단계에서 가장 먼저 공시된 값 하나만 남는다.
+PREDECESSOR_CIKS: dict[str, list[int]] = {
+    "XOM":   [34088],              # Exxon Mobil Corporation → ExxonMobil Holdings Corporation (2025)
+    "BLK":   [1364742],            # 구 BlackRock, Inc.(현 BlackRock Finance) → 새 BlackRock, Inc. (2024)
+    "DIS":   [1001039],            # 구 Walt Disney Co → 새 지주회사 (2019, 21세기폭스 인수)
+    "AVGO":  [1649338, 1441634],   # Broadcom Ltd (2016~2018), Avago Technologies (~2016)
+    "GOOGL": [1288776],            # Google Inc. → Alphabet Inc. (2015)
+    "GOOG":  [1288776],
+    "MDT":   [64670],              # Medtronic, Inc. → Medtronic plc (2015)
+}
+
+# 공시가 끊긴 종목(다중 클래스 주식 등)의 오래된 값을 계속 쓰지 않도록 하는 한도
+MAX_TTM_AGE_DAYS = 200       # t 와 마지막 분기 말의 간격
+MAX_INSTANT_AGE_DAYS = 400   # t 와 자본·주식수 기준일의 간격
 
 
 def _session() -> requests.Session:
@@ -68,21 +95,25 @@ def facts_to_long(ticker: str, facts: dict) -> pd.DataFrame:
     """companyfacts JSON → (ticker, item, start, end, filed, form, val) 긴 표."""
     rows = []
     for item, concepts in FLOW_CONCEPTS.items():
-        for concept in concepts:
-            vals = _units(facts, "us-gaap", concept)
-            if vals:
-                rows += [(item, v.get("start"), v["end"], v["filed"], v.get("form"), v["val"]) for v in vals]
-                break  # 먼저 있는 개념 하나만
-    for item, (tax, concepts) in INSTANT_CONCEPTS.items():
-        for concept in concepts:
-            vals = _units(facts, tax, concept)
-            if vals:
-                rows += [(item, None, v["end"], v["filed"], v.get("form"), v["val"]) for v in vals]
-                break
-    df = pd.DataFrame(rows, columns=["item", "start", "end", "filed", "form", "val"])
+        for prio, concept in enumerate(concepts):
+            for v in _units(facts, "us-gaap", concept):
+                if v.get("start"):
+                    rows.append((item, prio, v["start"], v["end"], v["filed"], v.get("form"), v["val"]))
+    for item, specs in INSTANT_CONCEPTS.items():
+        for prio, (tax, concept, from_flow) in enumerate(specs):
+            for v in _units(facts, tax, concept):
+                if from_flow:
+                    s, e = v.get("start"), v["end"]
+                    if not s or not 80 <= (pd.Timestamp(e) - pd.Timestamp(s)).days <= 100:
+                        continue  # 분기 평균만
+                rows.append((item, prio, None, v["end"], v["filed"], v.get("form"), v["val"]))
+    df = pd.DataFrame(rows, columns=["item", "prio", "start", "end", "filed", "form", "val"])
     df = df[df["form"].isin(FORMS)]
     for c in ("start", "end", "filed"):
         df[c] = pd.to_datetime(df[c])
+    # 같은 (항목, 기간, 공시일)에 여러 개념이 있으면 우선순위가 높은 것 하나만
+    df = df.sort_values(["item", "start", "end", "filed", "prio"]).drop_duplicates(
+        ["item", "start", "end", "filed"], keep="first")
     df.insert(0, "ticker", ticker)
     return df.reset_index(drop=True)
 
@@ -120,6 +151,18 @@ def instants(long: pd.DataFrame) -> pd.DataFrame:
     return i[["ticker", "item", "end", "filed", "val"]].reset_index(drop=True)
 
 
+def _cached_facts(cache, cik: int | None, s: requests.Session, sleep_s: float) -> dict | None:
+    """raw/edgar 캐시가 있으면 읽고, 없으면 받아서 저장한다. CIK 를 모르면 None."""
+    if cache.exists():
+        return json.loads(cache.read_text(encoding="utf-8"))
+    if cik is None:
+        return None
+    facts = fetch_facts(cik, s)
+    cache.write_text(json.dumps(facts), encoding="utf-8")
+    time.sleep(sleep_s)
+    return facts
+
+
 def collect(tickers: list[str], sleep_s: float = 0.15) -> pd.DataFrame:
     """ETF 를 뺀 종목의 companyfacts 를 받아 raw/edgar/{TICKER}.json 으로 캐시하고 긴 표를 저장한다."""
     from ..universe import is_etf
@@ -131,18 +174,16 @@ def collect(tickers: list[str], sleep_s: float = 0.15) -> pd.DataFrame:
     for t in tickers:
         if is_etf(t):
             continue
-        cache = raw / f"{t}.json"
-        if cache.exists():
-            facts = json.loads(cache.read_text(encoding="utf-8"))
-        else:
-            cik = cik_map.get(to_sec(t))
-            if cik is None:
-                missing.append(t)
-                continue
-            facts = fetch_facts(cik, s)
-            cache.write_text(json.dumps(facts), encoding="utf-8")
-            time.sleep(sleep_s)
-        frames.append(facts_to_long(t, facts))
+        cik = cik_map.get(to_sec(t))
+        facts = _cached_facts(raw / f"{t}.json", cik, s, sleep_s)
+        if facts is None:
+            missing.append(t)
+            continue
+        parts = [facts_to_long(t, facts)]
+        for old_cik in PREDECESSOR_CIKS.get(t, []):
+            old = _cached_facts(raw / f"{t}__{old_cik}.json", old_cik, s, sleep_s)
+            parts.append(facts_to_long(t, old))
+        frames.append(pd.concat(parts, ignore_index=True))
     long = pd.concat(frames, ignore_index=True)
     long.to_parquet(raw / "facts_long.parquet", index=False)
     print(f"EDGAR {long['ticker'].nunique()}개 종목, {len(long)}행. CIK 못 찾음: {missing or '없음'}")
@@ -175,6 +216,8 @@ def point_in_time(prices: pd.DataFrame, long: pd.DataFrame) -> pd.DataFrame:
         for item in ("equity", "shares"):
             ii = inst[(inst["ticker"] == t) & (inst["item"] == item)].sort_values("filed")
             val, ref_end = _latest_asof(ii, dates)
+            stale = (dates - ref_end) > np.timedelta64(MAX_INSTANT_AGE_DAYS, "D")
+            val = np.where(stale, np.nan, val)
             p[item] = val
             if item == "shares":
                 p["_shares_end"] = ref_end
@@ -212,6 +255,10 @@ def _ttm_asof(qi: pd.DataFrame, dates: np.ndarray) -> np.ndarray:
         mask = dates > fp
         if nxt is not None:
             mask &= dates <= nxt
+        if len(last4):  # 마지막 분기가 너무 오래됐으면(공시가 끊김) 쓰지 않는다
+            mask_fresh = (dates - np.datetime64(last4["end"].iloc[-1])) <= np.timedelta64(MAX_TTM_AGE_DAYS, "D")
+            res[mask & ~mask_fresh] = np.nan
+            mask &= mask_fresh
         res[mask] = val
     return res
 

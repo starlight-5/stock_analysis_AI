@@ -30,7 +30,9 @@ OBV 절대값은 시작일에 따라 달라진다 → 모델 입력에는 변화
 ## 재무 (SEC EDGAR, point-in-time)
 - t일에는 **공시일 < t** 인 값만 쓴다. 같은 기간 값이 여러 번 공시되면 가장 먼저 공시된 값.
 - 분기 흐름(순이익·매출·EPS): 기간 80~100일. 4분기 = 연간(350~380일) − 1~3분기.
-- TTM = 끝나는 날짜가 연속인(첫·끝 간격 250~300일) 최근 4분기 합.
+- 회사가 바꿔 쓴 개념 이름(예: SalesRevenueNet → RevenueFromContract...)을 모두 모으고, 같은 기간·공시일이면 우선순위가 높은 개념.
+- TTM = 끝나는 날짜가 연속인(첫·끝 간격 250~300일) 최근 4분기 합. 마지막 분기 말이 t 보다 200일 넘게 앞서면 NaN.
+- 자본·주식수는 기준일이 t 보다 400일 넘게 앞서면 NaN (다중 클래스 주식 BRK.B·V 등은 주식수가 비어 PER 이 없다).
 - `market_cap = 원주가 close × shares × (shares 기준일 다음 날 ~ t 의 splitFactor 곱)`
 - `per = market_cap / ni_ttm` (ni_ttm ≤ 0 이면 NaN), `roe = ni_ttm / equity`, `ps = market_cap / revenue_ttm`
 

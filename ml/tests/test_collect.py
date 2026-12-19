@@ -111,6 +111,19 @@ def test_quarterly_flows_derive_q4_and_ignore_ytd():
     assert len(ni) == 5
 
 
+def test_concepts_are_combined_across_name_changes():
+    facts = {"facts": {"us-gaap": {
+        "SalesRevenueNet": {"units": {"USD": [_fact("2017-01-01", "2017-03-31", "2017-04-27", 5)]}},
+        "RevenueFromContractWithCustomerExcludingAssessedTax": {"units": {"USD": [
+            _fact("2018-01-01", "2018-03-31", "2018-04-26", 7),
+            _fact("2017-01-01", "2017-03-31", "2017-04-27", 6)]}},  # 같은 기간·공시일 → 우선순위 낮아 버림
+        "Revenues": {"units": {"USD": [_fact("2017-01-01", "2017-03-31", "2017-04-27", 5)]}},
+    }}}
+    q = edgar.quarterly_flows(edgar.facts_to_long("AAA", facts))
+    rev = q[q["item"] == "revenue"].set_index("end")["val"]
+    assert rev.to_dict() == {pd.Timestamp("2017-03-31"): 5, pd.Timestamp("2018-03-31"): 7}
+
+
 def test_point_in_time_has_no_lookahead():
     long = edgar.facts_to_long("AAA", make_facts())
     dates = pd.bdate_range("2023-01-30", "2023-06-05")
@@ -127,3 +140,36 @@ def test_point_in_time_has_no_lookahead():
     assert p.loc["2023-02-02", "market_cap"] == pytest.approx(10 * 1000)
     assert p.loc["2023-03-01", "market_cap"] == pytest.approx(10 * 2000)  # 분할 반영
     assert p.loc["2023-02-02", "per"] == pytest.approx(10_000 / 100)
+
+
+def test_collect_merges_predecessor_cik_history(monkeypatch):
+    """지주회사 재편으로 CIK 가 바뀐 종목은 이전 법인 공시까지 합쳐 과거 기간을 채운다."""
+    old = {"facts": {"us-gaap": {"NetIncomeLoss": {"units": {"USD": [
+        _fact("2020-01-01", "2020-03-31", "2020-04-28", 10),
+        _fact("2021-01-01", "2021-03-31", "2021-04-28", 20),   # 재편 전 원 공시
+    ]}}}}}
+    new = {"facts": {"us-gaap": {"NetIncomeLoss": {"units": {"USD": [
+        _fact("2021-01-01", "2021-03-31", "2021-08-01", 21),   # 같은 기간을 새 법인이 나중에 다시 보고 → 버림
+        _fact("2022-01-01", "2022-03-31", "2022-04-28", 30),
+    ]}}}}}
+    fetched = []
+
+    def fake_fetch(cik, session):
+        fetched.append(cik)
+        return {111: old, 222: new}[cik]
+
+    monkeypatch.setattr(edgar, "_session", lambda: None)
+    monkeypatch.setattr(edgar, "ticker_to_cik", lambda s: {"AAA": 222})
+    monkeypatch.setattr(edgar, "fetch_facts", fake_fetch)
+    monkeypatch.setattr(edgar, "PREDECESSOR_CIKS", {"AAA": [111]})
+
+    long = edgar.collect(["AAA"], sleep_s=0)
+    assert sorted(fetched) == [111, 222]
+    ni = edgar.quarterly_flows(long)
+    ni = ni[ni["item"] == "net_income"].set_index("end")["val"].to_dict()
+    assert ni == {pd.Timestamp("2020-03-31"): 10, pd.Timestamp("2021-03-31"): 20, pd.Timestamp("2022-03-31"): 30}
+
+    # 두 번째 실행은 캐시만 쓴다
+    fetched.clear()
+    edgar.collect(["AAA"], sleep_s=0)
+    assert fetched == []
