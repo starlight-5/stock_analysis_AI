@@ -166,7 +166,13 @@ export default function AdminPage() {
   })
 
   return (
-    <PageShell title="관리" subtitle={session?.user?.email ?? undefined} maxWidth={1100}>
+    <PageShell
+      title="관리" subtitle={session?.user?.email ?? undefined} maxWidth={1100}
+      actions={<button onClick={() => router.push('/admin/ml')} style={{
+        fontSize: 12, fontWeight: 600, padding: '6px 12px', borderRadius: 16, cursor: 'pointer',
+        border: '1px solid var(--color-border-tertiary)', background: 'var(--color-background-primary)', color: 'var(--color-text-primary)',
+      }}>타점·토론 기록</button>}
+    >
       {/* ── 요약 ── */}
       <Card style={{ marginBottom: 16 }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 16 }}>
