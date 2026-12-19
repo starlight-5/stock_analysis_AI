@@ -413,7 +413,7 @@ export default function StrategyPanel({
               {liveExt && (
                 <span style={{
                   fontSize: 11,
-                  color: liveExt.change >= 0 ? 'var(--color-positive-dark)' : 'var(--color-negative-dark)',
+                  color: liveExt.change >= 0 ? 'var(--color-up)' : 'var(--color-down)',
                 }}>
                   {liveExt.type === 'pre' ? '장전' : '시간외'} {formatPrice(liveExt.price, isKR)}{' '}
                   {liveExt.changePct >= 0 ? '+' : ''}{liveExt.changePct.toFixed(2)}%

@@ -8,6 +8,8 @@ import IndicatorExplainer from '@/components/IndicatorExplainer'
 import type { OHLCVBar, Indicators, StrategyResult, IndicatorSnapshot } from '@/types/stock'
 import type { PriceData } from '@/types/price'
 import { useRefreshTick } from '@/hooks/useRefreshTick'
+import TickerIcon from '@/components/TickerIcon'
+import { Card, HEADER_H, BOTTOM_NAV_H, upDown, signed } from '@/components/ui'
 
 function deriveSnapshot(bars: OHLCVBar[], ind: Indicators): IndicatorSnapshot {
   const last = (arr: (number | null)[]) => arr[arr.length - 1] ?? null
@@ -152,35 +154,63 @@ export default function StockDetailPage() {
     label: `목표${i + 1}`,
   })) ?? []
 
-  return (
-    <div style={{ minHeight: '100vh', background: 'var(--color-background-tertiary)' }}>
-      <header style={{
-        background: 'var(--color-background-primary)',
-        borderBottom: '0.5px solid var(--color-border-tertiary)',
-        padding: '0 24px', height: 52,
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-          <a href="/" style={{ color: 'var(--color-text-secondary)', fontSize: 13, textDecoration: 'none' }}>
-            ← 목록
-          </a>
-          <span style={{ fontSize: 16, fontWeight: 700 }}>{ticker}</span>
-          {stockName && (
-            <span style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>{stockName}</span>
-          )}
-          {dataSource && (
-            <span style={{
-              fontSize: 11, padding: '2px 8px', borderRadius: 10,
-              background: dataSource === 'mock' ? '#FAEEDA' : 'var(--color-background-secondary)',
-              color: dataSource === 'mock' ? '#633806' : 'var(--color-text-secondary)',
-            }}>
-              {SOURCE_LABEL[dataSource] ?? dataSource}
-            </span>
-          )}
-        </div>
-      </header>
+  // ── 시세 요약 (현재가는 실시간 → 없으면 마지막 일봉 종가) ──
+  const isKR      = /^\d{6}$/.test(ticker)
+  const lastBar   = bars.length ? bars[bars.length - 1] : null
+  const prevClose = bars.length > 1 ? bars[bars.length - 2].close : null
+  const curPrice  = livePrice?.price ?? lastBar?.close ?? null
+  const chg       = curPrice != null && prevClose ? curPrice - prevClose : null
+  const chgPct    = chg != null && prevClose ? (chg / prevClose) * 100 : null
+  const fmt = (v: number) => isKR
+    ? `${Math.round(v).toLocaleString('ko-KR')}원`
+    : `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  const fmtVol = (v: number) => v >= 1e8 ? `${(v / 1e8).toFixed(1)}억` : v >= 1e4 ? `${(v / 1e4).toFixed(0)}만` : v.toLocaleString()
 
-      <main style={{ maxWidth: 1280, margin: '0 auto', padding: '20px 24px' }}>
+  return (
+    <div style={{
+      minHeight: '100vh', background: 'var(--color-background-tertiary)',
+      paddingTop: HEADER_H + 16, paddingBottom: BOTTOM_NAV_H + 32,
+    }}>
+      <main style={{ maxWidth: 1280, margin: '0 auto', padding: '0 24px' }}>
+        {/* ── 종목 머리 카드 ── */}
+        <Card padding="18px 20px" style={{ marginBottom: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+            <a href="/" aria-label="목록으로" style={{
+              color: 'var(--color-text-secondary)', fontSize: 18, textDecoration: 'none',
+              width: 32, height: 32, borderRadius: 10, display: 'grid', placeItems: 'center',
+              background: 'var(--color-background-secondary)',
+            }}>←</a>
+            <TickerIcon ticker={ticker} size={44} market={isKR ? 'kr' : 'us'} />
+            <div style={{ minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 20, fontWeight: 800, letterSpacing: '-0.3px' }}>{stockName || ticker}</span>
+                {dataSource && (
+                  <span style={{
+                    fontSize: 11, padding: '2px 8px', borderRadius: 10,
+                    background: dataSource === 'mock' ? 'var(--color-warning-bg)' : 'var(--color-background-secondary)',
+                    color: dataSource === 'mock' ? 'var(--color-warning-text)' : 'var(--color-text-secondary)',
+                  }}>
+                    {SOURCE_LABEL[dataSource] ?? dataSource}
+                  </span>
+                )}
+              </div>
+              <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', marginTop: 2 }}>
+                {ticker} · {isKR ? '한국' : '미국'}
+              </div>
+            </div>
+            <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
+              <div style={{ fontSize: 26, fontWeight: 800, letterSpacing: '-0.5px' }}>
+                {curPrice != null ? fmt(curPrice) : '—'}
+              </div>
+              {chg != null && chgPct != null && (
+                <div style={{ fontSize: 14, fontWeight: 600, color: upDown(chg) }}>
+                  {chg >= 0 ? '▲' : '▼'} {fmt(Math.abs(chg))} ({signed(chgPct)}%)
+                </div>
+              )}
+            </div>
+          </div>
+        </Card>
+
         {/* 데이터 에러 */}
         {dataError && (
           <div style={{
@@ -219,25 +249,21 @@ export default function StockDetailPage() {
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 360px', gap: 16, alignItems: 'start' }}>
-          {/* 차트 */}
-          <div style={{
-            background: 'var(--color-background-primary)',
-            border: '0.5px solid var(--color-border-tertiary)',
-            borderRadius: 12, padding: '20px',
-          }}>
-            {loadingData ? (
-              <div style={{ height: 340, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
-                <div style={{
-                  width: 24, height: 24, borderRadius: '50%',
-                  border: '2px solid var(--color-border-secondary)',
-                  borderTopColor: 'var(--color-text-primary)',
-                  animation: 'spin 0.7s linear infinite',
-                }} />
-                <span style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>데이터 로딩 중…</span>
-              </div>
-            ) : indicators && bars.length > 0 ? (
-              <>
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 360px', gap: 16, alignItems: 'start' }}>
+          {/* ── 왼쪽: 차트 + 지표 해설 ── */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
+            <Card title="차트 분석" action="일봉 · 이동평균 · 보조지표">
+              {loadingData ? (
+                <div style={{ height: 340, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+                  <div style={{
+                    width: 24, height: 24, borderRadius: '50%',
+                    border: '2px solid var(--color-border-secondary)',
+                    borderTopColor: 'var(--color-accent-primary)',
+                    animation: 'spin 0.7s linear infinite',
+                  }} />
+                  <span style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>데이터 로딩 중…</span>
+                </div>
+              ) : indicators && bars.length > 0 ? (
                 <StockChart
                   bars={bars}
                   indicators={indicators}
@@ -245,33 +271,58 @@ export default function StockDetailPage() {
                   sellTargets={sellTargets}
                   stopLoss={strategy?.buyStrategy.stopLoss}
                 />
+              ) : (
+                <div style={{ height: 340, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                  <span style={{ fontSize: 32 }}>📭</span>
+                  <span style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>데이터를 불러올 수 없습니다</span>
+                  <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>지원하지 않는 티커이거나 API 오류일 수 있습니다</span>
+                </div>
+              )}
+            </Card>
+            {!loadingData && indicators && bars.length > 0 && (
+              <Card title="지표 해설">
                 <IndicatorExplainer snap={snapshot ?? deriveSnapshot(bars, indicators)} ticker={ticker} />
-              </>
-            ) : (
-              <div style={{ height: 340, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                <span style={{ fontSize: 32 }}>📭</span>
-                <span style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>데이터를 불러올 수 없습니다</span>
-                <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>지원하지 않는 티커이거나 API 오류일 수 있습니다</span>
-              </div>
+              </Card>
             )}
           </div>
 
-          {/* 전략 패널 */}
-          <StrategyPanel
-            ticker={ticker}
-            name={stockName || undefined}
-            strategy={strategy}
-            snapshot={snapshot}
-            isLoading={analyzing}
-            isFallback={isFallback}
-            fromCache={fromCache}
-            fromDB={fromDB}
-            fromRecommendation={fromRecommendation}
-            isGeminiAnalysis={isGeminiAnalysis}
-            livePrice={livePrice?.price ?? null}
-            liveExt={livePrice?.ext ?? null}
-            onAnalyze={handleAnalyze}
-          />
+          {/* ── 오른쪽: 오늘의 시세 + 전략 ── */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {lastBar && (
+              <Card title="오늘의 시세" action={lastBar.date} padding="18px 20px">
+                {([
+                  ['시가', fmt(lastBar.open), prevClose != null ? lastBar.open - prevClose : null],
+                  ['고가', fmt(lastBar.high), prevClose != null ? lastBar.high - prevClose : null],
+                  ['저가', fmt(lastBar.low), prevClose != null ? lastBar.low - prevClose : null],
+                  ['전일 종가', prevClose != null ? fmt(prevClose) : '—', null],
+                  ['거래량', fmtVol(lastBar.volume), null],
+                ] as [string, string, number | null][]).map(([label, value, diff]) => (
+                  <div key={label} style={{
+                    display: 'flex', justifyContent: 'space-between', padding: '7px 0',
+                    borderBottom: '1px solid var(--color-border-tertiary)', fontSize: 13,
+                  }}>
+                    <span style={{ color: 'var(--color-text-secondary)' }}>{label}</span>
+                    <span style={{ fontWeight: 600, color: diff == null || diff === 0 ? 'var(--color-text-primary)' : upDown(diff) }}>{value}</span>
+                  </div>
+                ))}
+              </Card>
+            )}
+            <StrategyPanel
+              ticker={ticker}
+              name={stockName || undefined}
+              strategy={strategy}
+              snapshot={snapshot}
+              isLoading={analyzing}
+              isFallback={isFallback}
+              fromCache={fromCache}
+              fromDB={fromDB}
+              fromRecommendation={fromRecommendation}
+              isGeminiAnalysis={isGeminiAnalysis}
+              livePrice={livePrice?.price ?? null}
+              liveExt={livePrice?.ext ?? null}
+              onAnalyze={handleAnalyze}
+            />
+          </div>
         </div>
       </main>
     </div>

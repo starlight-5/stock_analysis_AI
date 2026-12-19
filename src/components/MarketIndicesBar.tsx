@@ -37,10 +37,10 @@ function computeMarketAnalysis(market: MarketData | null): MarketAnalysis | null
 
   const avgChg = (ndx.changePct + spx.changePct) / 2
   const { sentiment, sentimentColor, sentimentBg } =
-    avgChg >  0.5 ? { sentiment: '상승세', sentimentColor: '#4ADE80', sentimentBg: '#4ADE8020' }
-    : avgChg >  0 ? { sentiment: '약상승', sentimentColor: '#A3E4B0', sentimentBg: '#4ADE8015' }
-    : avgChg > -0.5 ? { sentiment: '약하락', sentimentColor: '#FF9999', sentimentBg: '#FF5A5A15' }
-    :               { sentiment: '하락세', sentimentColor: '#FF5A5A', sentimentBg: '#FF5A5A20' }
+    avgChg >  0.5 ? { sentiment: '상승세', sentimentColor: '#FF4D5E', sentimentBg: '#FF4D5E14' }
+    : avgChg >  0 ? { sentiment: '약상승', sentimentColor: '#FF8A95', sentimentBg: '#FF4D5E0D' }
+    : avgChg > -0.5 ? { sentiment: '약하락', sentimentColor: '#7FAEFF', sentimentBg: '#4C8DFF0D' }
+    :               { sentiment: '하락세', sentimentColor: '#4C8DFF', sentimentBg: '#4C8DFF14' }
 
   const lines: string[] = [
     vixVal >= 25 ? `VIX ${vixVal.toFixed(1)} — 공포 지수 높음, 변동성 주의`
@@ -67,7 +67,7 @@ const MarketSentimentCard = memo(function MarketSentimentCard({
       <div style={{
         background: 'linear-gradient(135deg, #3B6EFF11, #7B3BFF11)',
         border: '1px solid #3B6EFF33',
-        borderRadius: 10, padding: '8px 14px', minWidth: 180, flexShrink: 0,
+        borderRadius: 'var(--radius-card)', padding: '14px 18px', minWidth: 200, flexShrink: 0,
         display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 6,
       }}>
         <div style={{ fontSize: 11, color: 'var(--color-info-text)', marginBottom: 1 }}>✦ 시장 분석</div>
@@ -82,7 +82,7 @@ const MarketSentimentCard = memo(function MarketSentimentCard({
     <div style={{
       background: sentimentBg,
       border: `1px solid ${sentimentColor}33`,
-      borderRadius: 10, padding: '8px 14px', minWidth: 200, flexShrink: 0,
+      borderRadius: 'var(--radius-card)', padding: '14px 18px', minWidth: 220, flexShrink: 0,
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 5 }}>
         <span style={{ fontSize: 11, color: 'var(--color-accent-muted)' }}>✦ 시장 분석</span>
@@ -113,32 +113,30 @@ const MarketSentimentCard = memo(function MarketSentimentCard({
 export default function MarketIndicesBar({ market }: { market: MarketData | null }) {
   return (
     <div style={{
-      background: 'var(--color-background-primary)',
-      borderBottom: '1px solid var(--color-border-tertiary)',
-      padding: '10px 24px',
-      display: 'flex', gap: 8, overflowX: 'auto',
+      width: 'calc(100% - 48px)', maxWidth: 1392, margin: '16px auto 0',
+      display: 'flex', gap: 12, overflowX: 'auto',
     }}>
       {MARKET_CONFIG.map(({ symbol, label, fmt, showChange }) => {
         const q            = market?.[symbol]
         const up           = q && q.changePct >= 0
-        const chColor      = up ? 'var(--color-positive)' : 'var(--color-negative)'
+        const chColor      = up ? 'var(--color-up)' : 'var(--color-down)'
         // [FIX 2] showChange: false 이더라도 changePct !== 0 이면 실제 등락 표시
         const displayChange = showChange || (q != null && q.changePct !== 0)
         return (
           <div key={symbol} style={{
-            background: 'var(--color-background-secondary)',
+            background: 'var(--color-background-primary)',
             border: '1px solid var(--color-border-tertiary)',
-            borderRadius: 10, padding: '8px 14px', minWidth: 118, flexShrink: 0,
+            borderRadius: 'var(--radius-card)', padding: '14px 18px', minWidth: 150, flex: '1 0 150px',
           }}>
-            <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginBottom: 3 }}>{label}</div>
-            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--color-text-primary)', minHeight: 22, display: 'flex', alignItems: 'center' }}>
-              {q ? fmt(q.price) : <SkeletonBox height={14} width={80} borderRadius={4} />}
+            <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', marginBottom: 6 }}>{label}</div>
+            <div style={{ fontSize: 21, fontWeight: 700, letterSpacing: '-0.3px', color: 'var(--color-text-primary)', minHeight: 28, display: 'flex', alignItems: 'center' }}>
+              {q ? fmt(q.price) : <SkeletonBox height={18} width={96} borderRadius={4} />}
             </div>
-            <div style={{ fontSize: 11, marginTop: 2, minHeight: 16, display: 'flex', alignItems: 'center' }}>
+            <div style={{ fontSize: 13, fontWeight: 600, marginTop: 4, minHeight: 18, display: 'flex', alignItems: 'center' }}>
               {q == null
                 ? <SkeletonBox height={10} width={56} borderRadius={4} />
                 : displayChange
-                  ? <span style={{ color: chColor }}>{up ? '+' : ''}{q.changePct.toFixed(2)}%</span>
+                  ? <span style={{ color: chColor }}>{up ? '▲' : '▼'} {Math.abs(q.changePct).toFixed(2)}%</span>
                   : <span style={{ color: 'var(--color-text-secondary)' }}>실시간</span>
               }
             </div>

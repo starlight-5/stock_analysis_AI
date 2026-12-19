@@ -95,7 +95,7 @@ const RankingRow = memo(function RankingRow({
   const [hovered,   setHovered]   = useState(false)
   const [addFailed, setAddFailed] = useState(false)
   const up = item.changePct >= 0
-  const changeColor = up ? 'var(--color-positive)' : 'var(--color-negative)'
+  const changeColor = up ? 'var(--color-up)' : 'var(--color-down)'
   const isKR = marketTab === 'kr'
 
   const doWatch = useCallback(async () => {
@@ -239,8 +239,8 @@ export default function RankingTable({
               onClick={() => setMarketTab(tab)}
               style={{
                 padding: '5px 14px', borderRadius: 18, border: 'none',
-                background: marketTab === tab ? 'var(--color-text-primary)' : 'transparent',
-                color: marketTab === tab ? 'var(--color-background-primary)' : 'var(--color-text-secondary)',
+                background: marketTab === tab ? 'var(--color-accent-primary)' : 'transparent',
+                color: marketTab === tab ? '#fff' : 'var(--color-text-secondary)',
                 fontSize: 12, fontWeight: 600, cursor: 'pointer', transition: 'all .15s',
               }}
             >
@@ -255,8 +255,8 @@ export default function RankingTable({
             onClick={() => setSortMode(mode)}
             style={{
               padding: '6px 14px', borderRadius: 20, border: 'none',
-              background: sortMode === mode ? '#3B6EFF22' : 'var(--color-background-secondary)',
-              color:      sortMode === mode ? 'var(--color-info-text)' : 'var(--color-text-secondary)',
+              background: sortMode === mode ? 'rgba(59,130,246,0.16)' : 'var(--color-background-secondary)',
+              color:      sortMode === mode ? 'var(--color-accent-light)' : 'var(--color-text-secondary)',
               fontSize: 12, fontWeight: 600, cursor: 'pointer', transition: 'all .15s',
             }}
           >

@@ -1,12 +1,13 @@
 :root {
-  --color-background-primary:   #1C2038;
-  --color-background-secondary: #252B45;
-  --color-background-tertiary:  #131626;
-  --color-text-primary:         #ECEEF8;
-  --color-text-secondary:       #7A82A8;
-  --color-border-primary:       #404880;
-  --color-border-secondary:     #2D3460;
-  --color-border-tertiary:      #1E2440;
+  /* 배경: tertiary = 페이지, primary = 카드·헤더, secondary = 카드 안 강조면 */
+  --color-background-primary:   #161C2E;
+  --color-background-secondary: #1F2639;
+  --color-background-tertiary:  #0E1322;
+  --color-text-primary:         #F1F4FA;
+  --color-text-secondary:       #8C95AD;
+  --color-border-primary:       #34405E;
+  --color-border-secondary:     #263049;
+  --color-border-tertiary:      #1D2438;
 
   /* 에러/경고 (다크 모드) */
   --color-error-bg:      #2D1515;
@@ -20,9 +21,16 @@
   --color-info-text:     #7BA3FF;
 
   /* 어센트 / CTA */
-  --color-accent-primary: #3B6EFF;
-  --color-accent-light:   #5B8BFF;
-  --color-accent-muted:   #A3B4FF;
+  --color-accent-primary: #3B82F6;
+  --color-accent-light:   #60A5FA;
+  --color-accent-muted:   #A5C4FF;
+
+  /* 시세 등락 — 국내 관례: 빨강 = 상승, 파랑 = 하락 (매수/매도 신호색과 별개) */
+  --color-up:   #FF4D5E;
+  --color-down: #4C8DFF;
+
+  /* 카드 */
+  --radius-card: 14px;
 
   /* 시그널 — 긍정 */
   --color-positive:       #4ADE80;

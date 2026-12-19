@@ -22,17 +22,16 @@ export default function Header() {
       top: 0, left: 0, right: 0,
       height: 48,
       background: 'var(--color-background-primary)',
-      borderBottom: '1px solid var(--color-border-secondary)',
+      borderBottom: '1px solid var(--color-border-tertiary)',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'space-between',
-      padding: '0 16px',
+      padding: '0 20px',
       zIndex: 100,
-      boxShadow: '0 2px 12px rgba(0,0,0,0.3)',
     }}>
-      <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--color-text-primary)', letterSpacing: '-0.3px' }}>
-        📈 AI 주식 분석 대시보드
-      </span>
+      <a href="/" style={{ fontSize: 18, fontWeight: 800, color: 'var(--color-text-primary)', letterSpacing: '-0.5px', textDecoration: 'none' }}>
+        주식 분석
+      </a>
 
       <div style={{ position: 'relative' }}>
         <button
