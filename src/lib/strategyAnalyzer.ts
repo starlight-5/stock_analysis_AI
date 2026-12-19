@@ -5,6 +5,7 @@
 import { fetchStockData } from '@/lib/dataSource'
 import { calcIndicators, getSnapshot } from '@/lib/indicators'
 import { fetchLivePrice } from '@/lib/livePrice'
+import { generateText, isLlmConfigured } from '@/lib/llm'
 import type { StrategyResult, IndicatorSnapshot } from '@/types/stock'
 
 function todayKST(): string {
@@ -554,14 +555,11 @@ export function generateRuleBasedStrategy(ticker: string, snap: IndicatorSnapsho
 
 // ─── 전략 분석 오케스트레이터 ────────────────────────────────────
 
-export async function runStrategyAnalysis(
-  ticker: string,
-  geminiApiKey: string | undefined,
-): Promise<AnalysisResult> {
+export async function runStrategyAnalysis(ticker: string): Promise<AnalysisResult> {
   const { bars, source } = await fetchStockData(ticker)
   const snap = getSnapshot(bars, calcIndicators(bars))
 
-  if (!geminiApiKey) {
+  if (!isLlmConfigured()) {
     return { strategy: generateRuleBasedStrategy(ticker, snap), snapshot: snap, source, barsCount: bars.length, fallbackMode: true }
   }
 
@@ -571,24 +569,10 @@ export async function runStrategyAnalysis(
     ])
     const prompt = buildPrompt(ticker, todayKST(), snap, news, earnings, '', undefined, livePrice.price)
 
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=${geminiApiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0, maxOutputTokens: 2048 },
-        }),
-        // 배치 생성(generate) 루프 전용 — 시간 예산이 빠듯해 짧게 제한 (수동 재분석은 /api/strategy의 별도 호출/타임아웃 사용)
-        signal: AbortSignal.timeout(15000),
-      }
-    )
-
-    if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`)
-    const json = await res.json()
-    const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text
-    if (!rawText) throw new Error('Gemini 응답 없음')
+    // 배치 생성(generate) 루프 전용 — 시간 예산이 빠듯해 짧게 제한 (수동 재분석은 /api/strategy의 별도 호출/타임아웃 사용)
+    const { text: rawText } = await generateText({
+      prompt, json: true, temperature: 0, maxOutputTokens: 2048, timeoutMs: 15000,
+    })
 
     return {
       strategy: parseStrategyResponse(rawText, ticker),

@@ -14,6 +14,7 @@ import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { runStrategyAnalysis } from '@/lib/strategyAnalyzer'
+import { generateJson, isLlmConfigured } from '@/lib/llm'
 
 const GEMINI_DELAY_MS = 4500  // Gemini 분당 요청 한도(RPM) 대비 여유 확보 (호출 간격 ~7~9초 → 분당 ~7~9회)
 const YF_DELAY_MS     = 300
@@ -90,7 +91,7 @@ async function getTop3Sectors(): Promise<SectorPerf[]> {
 interface StockPick { ticker: string; name: string; reason: string }
 interface PickedStocks { us: StockPick[]; kr: StockPick[] }
 
-async function callGeminiForPicks(apiKey: string, market: 'us' | 'kr', sector: SectorPerf): Promise<StockPick[]> {
+async function callGeminiForPicks(market: 'us' | 'kr', sector: SectorPerf): Promise<StockPick[]> {
   const isUS = market === 'us'
   const prompt = isUS
     ? `섹터: ${sector.name} (1개월 수익률: ${sector.avgReturn1M > 0 ? '+' : ''}${sector.avgReturn1M.toFixed(1)}%)
@@ -102,23 +103,9 @@ async function callGeminiForPicks(apiKey: string, market: 'us' | 'kr', sector: S
 [{"ticker":"005930","name":"삼성전자","reason":"한줄 투자 포인트"}]
 규칙: ticker는 반드시 6자리 숫자 종목코드, 해당 섹터 관련주, ETF·소형주 제외, 정확히 10개`
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=${apiKey}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0.3, maxOutputTokens: 1024 },
-      }),
-      signal: AbortSignal.timeout(20000),
-    }
-  )
-  if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`)
-  const json = await res.json()
-  const raw  = (json.candidates?.[0]?.content?.parts?.[0]?.text ?? '[]')
-    .replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim()
-  const arr  = JSON.parse(raw)
+  const { data: arr } = await generateJson<unknown>({
+    prompt, temperature: 0.3, maxOutputTokens: 1024, timeoutMs: 20000,
+  })
   const re   = isUS ? /^[A-Z]{1,5}$/ : /^\d{6}$/
   return (Array.isArray(arr) ? arr : [])
     .filter((s: any) => s?.ticker && re.test(s.ticker))
@@ -126,10 +113,10 @@ async function callGeminiForPicks(apiKey: string, market: 'us' | 'kr', sector: S
     .map((s: any) => ({ ticker: s.ticker, name: s.name ?? s.ticker, reason: s.reason ?? '' }))
 }
 
-async function pickStocksForSector(apiKey: string, sector: SectorPerf): Promise<PickedStocks> {
+async function pickStocksForSector(sector: SectorPerf): Promise<PickedStocks> {
   const [us, kr] = await Promise.all([
-    callGeminiForPicks(apiKey, 'us', sector),
-    callGeminiForPicks(apiKey, 'kr', sector),
+    callGeminiForPicks('us', sector),
+    callGeminiForPicks('kr', sector),
   ])
   return { us, kr }
 }
@@ -152,8 +139,7 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const geminiApiKey = process.env.GEMINI_API_KEY
-  if (!geminiApiKey) {
+  if (!isLlmConfigured()) {
     return NextResponse.json({ error: 'GEMINI_API_KEY 미설정' }, { status: 500 })
   }
 
@@ -219,7 +205,7 @@ export async function GET(req: NextRequest) {
       await sleep(GEMINI_DELAY_MS)
       let picked: PickedStocks
       try {
-        picked = await pickStocksForSector(geminiApiKey, sector)
+        picked = await pickStocksForSector(sector)
       } catch (e: any) {
         log.push(`  종목 선정 실패: ${e.message}`)
         continue
@@ -247,7 +233,7 @@ export async function GET(req: NextRequest) {
         const iterStart = Date.now()
         try {
           await sleep(YF_DELAY_MS)
-          const analysis = await runStrategyAnalysis(stock.ticker, geminiApiKey)
+          const analysis = await runStrategyAnalysis(stock.ticker)
           await sleep(GEMINI_DELAY_MS)
 
           await prisma.dailyRecommendation.upsert({

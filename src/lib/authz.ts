@@ -4,7 +4,7 @@
  * - 관리자 이메일: ADMIN_EMAIL (없으면 ALLOWED_EMAILS 첫 번째 값)
  * - Cron 호출: Authorization: Bearer <CRON_SECRET>
  */
-import type { NextRequest } from 'next/server'
+import { NextResponse, type NextRequest } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from './auth'
 
@@ -33,3 +33,18 @@ export async function isCronOrAdmin(req: NextRequest): Promise<boolean> {
   return isAdminSession(await getServerSession(authOptions))
 }
 
+/**
+ * 관리자 전용 API 가드. 새 기능(토론·딥러닝 예측·성적표) API 는 모두 첫 줄에서 호출한다.
+ * Tiingo 무료 플랜 데이터는 개인 내부 사용만 허용되므로, 승인된 다른 사용자에게도 응답하지 않는다.
+ *
+ *   const denied = await requireAdmin()
+ *   if (denied) return denied
+ */
+export async function requireAdmin(): Promise<NextResponse | null> {
+  const session = await getServerSession(authOptions)
+  if (!session) return NextResponse.json({ error: '로그인 필요' }, { status: 401 })
+  if (!isAdminSession(session)) {
+    return NextResponse.json({ error: '관리자 전용' }, { status: 403 })
+  }
+  return null
+}

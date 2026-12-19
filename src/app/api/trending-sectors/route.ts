@@ -5,6 +5,7 @@
  * 잦은 AI API 및 ETF 데이터 요청을 방지하기 위해 3시간 인메모리 캐싱을 적용한다.
  */
 import { NextResponse } from 'next/server'
+import { generateJson, isLlmConfigured } from '@/lib/llm'
 
 // ─── 캐시 (3시간 TTL) ───────────────────────────────────────────
 ;(globalThis as any).__trendingCache ??= { data: null, exp: 0 }
@@ -202,7 +203,6 @@ async function calcSectorPerfs(): Promise<SectorPerf[]> {
 // ─── Gemini로 섹터 설명 + 종목 추천 ─────────────────────────────
 
 async function fetchGeminiSectors(
-  apiKey: string,
   top3: SectorPerf[]
 ): Promise<TrendingSectorsData> {
   const today = new Date()
@@ -245,25 +245,9 @@ ${etfLines}
 - description은 최신 뉴스·실적·정책 기반으로 구체적으로 작성
 - yearTimeline은 실제 글로벌 시장에서 주도한 투자 테마를 정확히 반영`
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=${apiKey}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0.2, maxOutputTokens: 2048 },
-      }),
-      signal: AbortSignal.timeout(20000),
-    }
-  )
-  if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`)
-  const json = await res.json()
-  const raw = json.candidates?.[0]?.content?.parts?.[0]?.text
-  if (!raw) throw new Error('Gemini 응답 없음')
-
-  const cleaned = raw.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim()
-  const parsed = JSON.parse(cleaned)
+  const { data: parsed } = await generateJson<any>({
+    prompt, temperature: 0.2, maxOutputTokens: 2048, timeoutMs: 20000,
+  })
 
   const sectors: TrendingSector[] = (parsed.sectors ?? []).map((s: any, i: number) => {
     const perf = top3[i]
@@ -347,12 +331,11 @@ export async function GET() {
 
   const top3 = [...sectorPerfs].sort((a, b) => b.avgReturn1M - a.avgReturn1M).slice(0, 3)
 
-  const geminiApiKey = process.env.GEMINI_API_KEY
   let data: TrendingSectorsData
 
-  if (geminiApiKey) {
+  if (isLlmConfigured()) {
     try {
-      data = await fetchGeminiSectors(geminiApiKey, top3)
+      data = await fetchGeminiSectors(top3)
     } catch (e) {
       console.warn('[trending-sectors] Gemini 실패, 폴백 사용:', (e as Error).message)
       data = buildFallback(top3)
