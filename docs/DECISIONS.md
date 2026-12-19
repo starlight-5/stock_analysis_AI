@@ -8,4 +8,5 @@
 | 새 기능 접근 권한 | **새 기능 화면·API 는 관리자만**. 화면은 `AdminGuard`, API 는 `requireAdmin()` (`src/lib/authz.ts`) | Tiingo 무료 플랜은 개인 내부 사용만 허용 → 접근 승인을 받은 다른 사용자에게도 보여 주면 안 된다 |
 | LLM 호출 | **모든 호출은 `src/lib/llm.ts`** 를 거친다. 모델은 역할(default/analyst/moderator)로 고르고 이름은 환경 변수(`LLM_MODEL_*`)로 바꾼다 | 기획의 "모델 교체 가능" 원칙, Gemini/Claude 비교 실험 |
 | 기술 지표 | **`src/lib/indicators.ts` 는 화면용으로 그대로 둔다.** 서빙용 피처는 `ml/SPEC.md` 를 옮긴 별도 모듈 | 공식을 바꾸면 기존 화면 숫자가 바뀐다 |
-| 기존 추천 생성 (`/api/recommendations/generate` + GitHub Actions) | **그대로 둔다.** 새 일일 파이프라인은 별도 경로·테이블·Cron 으로 나란히 추가 | 둘은 데이터(Yahoo vs Tiingo), 대상(한·미 섹터 종목 vs S&P 100), 저장 테이블이 달라 서로 덮어쓰지 않는다 |
+| 기존 추천 생성 (`/api/recommendations/generate` + GitHub Actions) | **유지.** 새 일일 파이프라인은 별도 경로·테이블·Cron 으로 나란히 추가 | 새 기능은 Tiingo 라이선스로 관리자만 볼 수 있고 미국 S&P 100만 다뤄, 승인된 다른 사용자용 추천과 한국 종목 추천을 대신할 수 없다. 두 기능은 데이터·테이블이 달라 서로 덮어쓰지 않는다 |
+| Discord 알림 | **제거** (포지션 등록·변경 알림, 포지션 일일 리포트, 접근 요청 알림) | 사용자 결정. 접근 요청은 /admin 화면에서 확인한다 |
