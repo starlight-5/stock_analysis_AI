@@ -1,7 +1,7 @@
 /**
  * NextAuth 설정
  *
- * - Credentials (email/password) + Google OAuth 지원
+ * - Google OAuth 로그인만 지원 (이메일·비밀번호 로그인은 이메일 소유 확인이 없어 제거)
  * - 세션: JWT 기반
  * - signIn 콜백에서 관리자 여부·차단 여부·DB 승인 여부를 순서대로 확인
  * - jwt/session 콜백에서 id·isAdmin을 토큰/세션에 주입
@@ -9,8 +9,6 @@
 import type { NextAuthOptions } from 'next-auth'
 import { PrismaAdapter } from '@auth/prisma-adapter'
 import GoogleProvider from 'next-auth/providers/google'
-import CredentialsProvider from 'next-auth/providers/credentials'
-import bcrypt from 'bcryptjs'
 import { prisma } from './prisma'
 import { isAdminEmail } from './authz'
 
@@ -20,27 +18,6 @@ export const authOptions: NextAuthOptions = {
     GoogleProvider({
       clientId:     process.env.GOOGLE_CLIENT_ID!,
       clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
-    }),
-    CredentialsProvider({
-      name: '이메일',
-      credentials: {
-        email:    { label: '이메일', type: 'email' },
-        password: { label: '비밀번호', type: 'password' },
-      },
-      async authorize(credentials) {
-        if (!credentials?.email || !credentials?.password) return null
-
-        // DB에서 유저 조회 후 bcrypt로 비밀번호 검증
-        const user = await prisma.user.findUnique({
-          where: { email: credentials.email as string },
-        })
-        if (!user?.password) return null
-
-        const ok = await bcrypt.compare(credentials.password as string, user.password)
-        if (!ok) return null
-
-        return { id: user.id, email: user.email, name: user.name, image: user.image }
-      },
     }),
   ],
   session: { strategy: 'jwt' },
