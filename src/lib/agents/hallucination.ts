@@ -19,19 +19,25 @@ export interface NumberToken {
 }
 
 const DATE_RE = /\d{4}-\d{2}-\d{2}/g
-const NUM_RE = /(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(%p|%|배|조 달러|억 달러|달러|거래일|일)?/g
+const NUM_RE = /(\d+(?:,\d{3})*(?:\.\d+)?)\s*(%p|%|배|조 달러|억 달러|달러|거래일|일)?/g
+
+/** '거래일'과 '일'은 같은 단위로 본다 */
+function normUnit(u: string | undefined): string {
+  if (u === '거래일') return '일'
+  return u ?? ''
+}
 
 export function extractNumbers(text: string): NumberToken[] {
   const out: NumberToken[] = []
   const rest = text.replace(DATE_RE, (d) => {
-    out.push({ raw: d, value: NaN, decimals: 0, unit: '', isDate: true })
+    out.push({ raw: d, value: Number.NaN, decimals: 0, unit: '', isDate: true })
     return ' '
   })
   for (const m of rest.matchAll(NUM_RE)) {
     const raw = m[0].trim()
     const clean = m[1].replace(/,/g, '')
     const dot = clean.indexOf('.')
-    out.push({ raw, value: Number(clean), decimals: dot < 0 ? 0 : clean.length - dot - 1, unit: m[2] === '거래일' ? '일' : (m[2] ?? ''), isDate: false })
+    out.push({ raw, value: Number(clean), decimals: dot < 0 ? 0 : clean.length - dot - 1, unit: normUnit(m[2]), isDate: false })
   }
   return out
 }

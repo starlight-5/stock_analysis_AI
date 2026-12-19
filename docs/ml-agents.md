@@ -22,7 +22,7 @@ JSON 형식이 틀리면 오류를 알려 주고 한 번 더 묻는다. 한 종�
 ## 로컬 실행
 ```
 python ml/scripts/export_brief_input.py --ticker AAPL         # ml/data/briefs/input_*.json (Tiingo 데이터, 커밋 안 함)
-npx tsx scripts/debate.ts ml/data/briefs/input_AAPL_2026-12-18.json [--dry]
+npx tsx scripts/debate.ts input_AAPL_2026-12-18.json [--dry]   # 파일 이름만, ml/data/briefs 안에서 읽음
 ```
 모델은 `.env.local` 의 `LLM_MODEL_ANALYST`, `LLM_MODEL_MODERATOR` (`src/lib/llm.ts`).
 

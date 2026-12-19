@@ -19,7 +19,7 @@ export interface BriefInput {
   fundamentals: Fundamentals
 }
 
-const nan = (a: Num[]) => a.map((x) => (x === null ? NaN : x))
+const nan = (a: Num[]) => a.map((x) => x ?? Number.NaN)
 
 export function toSeries(x: BriefInput): { series: SeriesInput; market: MarketInput } {
   const s = x.series

@@ -159,7 +159,9 @@ export function checkModerator(x: any): ModeratorOut {
 }
 
 export function stanceScore(stance: Stance, confidence: number): number {
-  return stance === '매수' ? confidence : stance === '매도' ? -confidence : 0
+  if (stance === '매수') return confidence
+  if (stance === '매도') return -confidence
+  return 0
 }
 
 // ── 실행 ─────────────────────────────────────────────────────────────

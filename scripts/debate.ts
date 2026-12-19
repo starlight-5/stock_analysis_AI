@@ -2,9 +2,10 @@
  * 4단계 로컬 실행: 한 종목의 토론을 끝까지 돌리고 환각률을 잰다.
  *
  *   python ml/scripts/export_brief_input.py --ticker AAPL      # 입력 만들기 (ml/data/briefs/)
- *   npx tsx scripts/debate.ts ml/data/briefs/input_AAPL_2026-12-18.json [--dry]
+ *   npx tsx scripts/debate.ts input_AAPL_2026-12-18.json [--dry]
  *
- * --dry: Gemini 를 부르지 않고 공통 자료만 출력한다. 결과는 입력 옆 debate_*.json 에 저장한다 (Tiingo 데이터라 커밋 안 함).
+ * 입력은 파일 이름만 받고 briefs 폴더(STOCKML_DATA_DIR/briefs, 기본 ml/data/briefs) 안에서만 읽고 쓴다.
+ * --dry: Gemini 를 부르지 않고 공통 자료만 출력한다. 결과는 같은 폴더 debate_*.json 에 저장한다 (Tiingo 데이터라 커밋 안 함).
  * GEMINI_API_KEY, LLM_MODEL_ANALYST, LLM_MODEL_MODERATOR 는 .env.local 에서 읽는다.
  */
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -18,8 +19,12 @@ import { modelForRole } from '@/lib/llm'
 config({ path: '.env.local', override: false })
 
 async function main() {
-  const file = process.argv[2]
-  if (!file) throw new Error('입력 JSON 경로를 주세요')
+  const name = process.argv[2]
+  if (!name || !/^input_[A-Z0-9.-]+_\d{4}-\d{2}-\d{2}\.json$/.test(name)) {
+    throw new Error('입력 파일 이름을 주세요 (예: input_AAPL_2026-12-18.json)')
+  }
+  const dir = path.resolve(process.env.STOCKML_DATA_DIR ?? path.join('ml', 'data'), 'briefs')
+  const file = path.join(dir, name)
   const input = JSON.parse(readFileSync(file, 'utf-8')) as BriefInput
   const brief = await prepareBrief(input)
   console.log(briefText(brief))
@@ -27,7 +32,7 @@ async function main() {
 
   console.log(`\n분석가 모델 ${modelForRole('analyst')}, 사회자 모델 ${modelForRole('moderator')} — 토론 시작`)
   const d = await runDebate(brief)
-  const out = path.join(path.dirname(file), `debate_${d.ticker}_${d.asOf}.json`)
+  const out = path.join(dir, name.replace(/^input_/, 'debate_'))
   writeFileSync(out, JSON.stringify({ brief, debate: d }, null, 2), 'utf-8')
 
   console.log(`\n=== ${d.ticker} ${d.asOf}  점수 ${d.score > 0 ? '+' : ''}${d.score} (−20~+20) ===`)
