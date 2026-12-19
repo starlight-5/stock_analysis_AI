@@ -1,0 +1,54 @@
+{
+ "version": "v1_m2",
+ "model_kind": "fcn_multi",
+ "params": {
+  "dataset_version": "v1",
+  "model_version": "m2",
+  "features": {
+   "daily_window": 60,
+   "weekly_window": 52,
+   "vol_lookback": 20
+  },
+  "split": {
+   "first_test_year": 2019,
+   "val_years": 1,
+   "purge_days": 10,
+   "embargo_days": 5
+  },
+  "train": {
+   "batch_size": 1024,
+   "lr": 0.001,
+   "weight_decay": 0.0001,
+   "max_epochs": 20,
+   "patience": 3,
+   "dropout": 0.2,
+   "seed": 42
+  },
+  "backtest": {
+   "cost_bps_round_trip": 20.0,
+   "adx_rule_threshold": 25.0
+  },
+  "labels": {
+   "k": 2.0,
+   "m": 1.0,
+   "horizon": 10
+  }
+ },
+ "train_rows": 367545,
+ "val_rows": 27249,
+ "train_end": "2025-11-25",
+ "val_range": [
+  "2025-12-18",
+  "2026-12-04"
+ ],
+ "val_metrics": {
+  "precision_buy": 0.32520944402132523,
+  "macro_f1": 0.3764272472860002,
+  "accuracy": 0.4889353737751844,
+  "buy_rate": 0.19274101801900986
+ },
+ "onnx_vs_torch_max_abs_diff": 1.7881393432617188e-07,
+ "onnx_bytes": 2355318,
+ "onnx_sha256": "baef10fc69bf2878eb3e809be0494067558ee6e2dcb0a3d741655d4e70d8dafe",
+ "checkpoint": "fcn_multi_v1_m2.pt"
+}

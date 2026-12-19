@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stockml"
+version = "0.1.0"
+description = "투자 대가 토론 × 딥러닝 타점 분류 — 데이터 수집·피처·라벨·학습 (학습용 Python)"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.26",
+  "pandas>=2.1",
+  "pyarrow>=14",
+  "requests>=2.31",
+  "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+crosscheck = ["yfinance>=0.2.40"]
+train = ["torch>=2.3", "lightgbm>=4.3", "onnx>=1.16", "onnxruntime>=1.18"]
+
+[tool.setuptools.packages.find]
+include = ["stockml*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

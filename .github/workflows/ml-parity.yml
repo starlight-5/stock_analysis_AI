@@ -1,0 +1,43 @@
+name: 학습-서빙 일치 테스트
+
+# 서빙 피처(TypeScript)가 학습 피처(Python)와 같은지 매번 확인한다.
+# 같은 테스트가 npm run build 에도 들어 있어, 실패하면 Vercel 배포도 멈춘다.
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  typescript:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci   # prisma generate 용 (접속하지 않음)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 일치 테스트 (지표·피처 6자리, 확률 4자리)
+        run: npx vitest run
+
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: ml/pyproject.toml
+      - name: 설치 (PyTorch 는 CPU 판)
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e "ml[dev,train]"
+      - name: 피처·라벨·내보내기 테스트
+        working-directory: ml
+        run: pytest -q

@@ -49,3 +49,10 @@ Thumbs.db
 
 
 /src/generated/prisma
+
+# ML (Python) — 데이터는 Tiingo 라이선스상 커밋 금지
+/ml/data/
+/ml/.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
