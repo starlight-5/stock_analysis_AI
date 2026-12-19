@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, memo } from 'react'
 import { useRouter } from 'next/navigation'
+import { useSession } from 'next-auth/react'
 import AuthGuard from '@/components/AuthGuard'
 import PriceSpectrumBar from '@/components/PriceSpectrumBar'
 import type { Position } from '@/types/stock'
@@ -320,6 +321,8 @@ const PositionCard = memo(function PositionCard({
 
 // ─── 페이지 ───────────────────────────────────────────────────────
 export default function PositionsPage() {
+  const { data: session } = useSession()
+  const isAdmin = !!(session?.user as { isAdmin?: boolean } | undefined)?.isAdmin
   const router   = useRouter()
   const navigate = useCallback((path: string) => router.push(path), [router])
   const { positions, prices, close: closePosition } = usePositions()
@@ -354,13 +357,15 @@ export default function PositionsPage() {
             활성 {active.length} · 종료 {closed.length}
           </span>
         </div>
-        <a
-          href="/api/positions/notify"
-          target="_blank"
-          style={{ fontSize: 12, color: 'var(--color-text-secondary)', textDecoration: 'none' }}
-        >
-          Discord 알림 전송 →
-        </a>
+        {isAdmin && (  // 전체 사용자 포지션을 보내는 기능이라 관리자에게만 보인다
+          <a
+            href="/api/positions/notify"
+            target="_blank"
+            style={{ fontSize: 12, color: 'var(--color-text-secondary)', textDecoration: 'none' }}
+          >
+            Discord 알림 전송 →
+          </a>
+        )}
       </header>
 
       {/* 콘텐츠 */}

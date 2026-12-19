@@ -175,14 +175,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ strategy: null, snapshot: null })
     }
 
-    // forceRefresh=true: 포지션 컨텍스트 포함하여 Gemini 분석
-    let positionContext = ''
-    if (userId) {
-      const position = await prisma.position.findFirst({
-        where: { userId, ticker, status: 'active' },
-      })
-      if (position) positionContext = buildPositionContext(position, isKR)
+    // forceRefresh=true: Gemini 를 호출하므로 로그인 사용자만 (비로그인 반복 호출로 할당량이 소진되는 것 방지)
+    if (!userId) {
+      return NextResponse.json({ error: '재분석은 로그인 후 사용할 수 있습니다.' }, { status: 401 })
     }
+
+    // 포지션 컨텍스트 포함하여 Gemini 분석
+    let positionContext = ''
+    const position = await prisma.position.findFirst({
+      where: { userId, ticker, status: 'active' },
+    })
+    if (position) positionContext = buildPositionContext(position, isKR)
 
     // 1. 주가 데이터 페치
     const result = await fetchStockData(ticker)

@@ -2,9 +2,11 @@
  * GET /api/positions/notify
  * 등록된 전체 활성 포지션을 대상으로 일일 가격 리포트를 작성하여 Discord 채널에 웹훅으로 전송하는 엔드포인트.
  * Vercel Cron 등과 연동하여 주기적 배치 작업으로 호출된다.
+ * 모든 사용자의 포지션을 보내므로 Cron 시크릿(Bearer CRON_SECRET) 또는 관리자 로그인만 호출할 수 있다.
  */
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { isCronOrAdmin } from '@/lib/authz'
 import type { Position } from '@/types/stock'
 
 const WEBHOOK_URL  = process.env.DISCORD_WEBHOOK_URL ?? ''
@@ -42,7 +44,10 @@ const SIGNAL_EMOJI: Record<string, string> = {
 }
 
 // GET /api/positions/notify  →  Discord 웹훅 전송
-export async function GET() {
+export async function GET(req: NextRequest) {
+  if (!(await isCronOrAdmin(req))) {
+    return NextResponse.json({ error: '권한 없음' }, { status: 403 })
+  }
   if (!WEBHOOK_URL) {
     return NextResponse.json(
       { error: 'DISCORD_WEBHOOK_URL 미설정 — .env.local에 추가하세요' },

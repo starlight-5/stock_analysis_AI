@@ -1,55 +1,13 @@
 'use client'
-import { useState } from 'react'
+/**
+ * 회원가입 안내 페이지
+ * 이메일 본인 확인 절차가 없어 이메일·비밀번호 신규 가입은 막았다 (남의 이메일로 가입해 승인을 가로채는 문제).
+ * 새 사용자는 Google 계정으로 로그인한 뒤 접근 요청을 보낸다. 기존 이메일 계정의 로그인은 그대로 된다.
+ */
 import { signIn } from 'next-auth/react'
-import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  padding: '10px 14px',
-  background: 'var(--color-background-tertiary)',
-  border: '1px solid var(--color-border-secondary)',
-  borderRadius: 8,
-  color: 'var(--color-text-primary)',
-  fontSize: 14,
-  boxSizing: 'border-box',
-  outline: 'none',
-}
-
 export default function RegisterPage() {
-  const router = useRouter()
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [confirm, setConfirm] = useState('')
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError('')
-    if (password !== confirm) { setError('비밀번호가 일치하지 않습니다.'); return }
-    if (password.length < 8)  { setError('비밀번호는 8자 이상이어야 합니다.'); return }
-    setLoading(true)
-
-    const res = await fetch('/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, email, password }),
-    })
-
-    if (!res.ok) {
-      const data = await res.json()
-      setError(data.error || '회원가입에 실패했습니다.')
-      setLoading(false)
-      return
-    }
-
-    const result = await signIn('credentials', { email, password, redirect: false })
-    if (result?.error) router.push('/login')
-    else { router.push('/'); router.refresh() }
-  }
-
   const handleGoogle = () => signIn('google', { callbackUrl: '/' })
 
   return (
@@ -73,51 +31,8 @@ export default function RegisterPage() {
           회원가입
         </h1>
         <p style={{ margin: '0 0 28px', color: 'var(--color-text-secondary)', fontSize: 13 }}>
-          계정을 만들어 포지션과 관심종목을 관리하세요.
+          신규 가입은 Google 계정으로만 받습니다. 로그인 후 접근 요청을 보내 주세요.
         </p>
-
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div>
-            <label style={{ display: 'block', marginBottom: 6, fontSize: 12, color: 'var(--color-text-secondary)' }}>이름 (선택)</label>
-            <input type="text" value={name} onChange={e => setName(e.target.value)}
-              placeholder="홍길동" style={inputStyle} />
-          </div>
-          <div>
-            <label style={{ display: 'block', marginBottom: 6, fontSize: 12, color: 'var(--color-text-secondary)' }}>이메일</label>
-            <input type="email" value={email} onChange={e => setEmail(e.target.value)}
-              required placeholder="example@email.com" style={inputStyle} />
-          </div>
-          <div>
-            <label style={{ display: 'block', marginBottom: 6, fontSize: 12, color: 'var(--color-text-secondary)' }}>비밀번호</label>
-            <input type="password" value={password} onChange={e => setPassword(e.target.value)}
-              required placeholder="8자 이상" style={inputStyle} />
-          </div>
-          <div>
-            <label style={{ display: 'block', marginBottom: 6, fontSize: 12, color: 'var(--color-text-secondary)' }}>비밀번호 확인</label>
-            <input type="password" value={confirm} onChange={e => setConfirm(e.target.value)}
-              required placeholder="비밀번호 재입력" style={inputStyle} />
-          </div>
-
-          {error && <p style={{ margin: 0, color: 'var(--color-error-text)', fontSize: 13 }}>{error}</p>}
-
-          <button type="submit" disabled={loading} style={{
-            padding: '11px',
-            background: loading ? 'var(--color-border-secondary)' : 'var(--color-accent-primary)',
-            color: '#fff',
-            border: 'none', borderRadius: 8,
-            fontSize: 14, fontWeight: 600,
-            cursor: loading ? 'not-allowed' : 'pointer',
-            marginTop: 4,
-          }}>
-            {loading ? '처리 중...' : '회원가입'}
-          </button>
-        </form>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '20px 0' }}>
-          <div style={{ flex: 1, height: 1, background: 'var(--color-border-secondary)' }} />
-          <span style={{ color: 'var(--color-border-primary)', fontSize: 12 }}>또는</span>
-          <div style={{ flex: 1, height: 1, background: 'var(--color-border-secondary)' }} />
-        </div>
 
         <button onClick={handleGoogle} style={{
           width: '100%', padding: '11px',
