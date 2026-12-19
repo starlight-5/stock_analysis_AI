@@ -354,13 +354,6 @@ export default function PositionsPage() {
             활성 {active.length} · 종료 {closed.length}
           </span>
         </div>
-        <a
-          href="/api/positions/notify"
-          target="_blank"
-          style={{ fontSize: 12, color: 'var(--color-text-secondary)', textDecoration: 'none' }}
-        >
-          Discord 알림 전송 →
-        </a>
       </header>
 
       {/* 콘텐츠 */}

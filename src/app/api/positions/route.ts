@@ -5,7 +5,6 @@
  * - POST: 신규 포지션 등록 (기존 활성 포지션이 있는 경우 중복 등록 차단 또는 덮어쓰기 유도)
  * - PATCH: 포지션 목표가/손절가 변경 또는 포지션 종료 처리
  * - DELETE: 포지션 강제 삭제
- * - 신규 등록 및 변경 시 Discord 알림 전송 처리 수행
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
@@ -14,49 +13,6 @@ import { prisma } from '@/lib/prisma'
 import type { Position } from '@/types/stock'
 
 type DbPosition = NonNullable<Awaited<ReturnType<typeof prisma.position.findFirst>>>
-
-const IS_KR = (t: string) => /^\d{6}$/.test(t)
-const fmtPrice = (ticker: string, p: number) =>
-  IS_KR(ticker)
-    ? `${p.toLocaleString('ko-KR')}원`
-    : `$${p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-
-const SIGNAL_EMOJI: Record<string, string> = {
-  strong_buy: '🟢', buy: '🟢', watch: '🟡', sell: '🔴', strong_sell: '🔴',
-}
-const SIGNAL_LABEL: Record<string, string> = {
-  strong_buy: '강력매수', buy: '매수', watch: '관망', sell: '매도', strong_sell: '강력매도',
-}
-
-async function sendPositionAlert(pos: Position, type: 'new' | 'updated') {
-  const webhookUrl = process.env.DISCORD_WEBHOOK_URL
-  if (!webhookUrl) return
-
-  const em  = SIGNAL_EMOJI[pos.signal] ?? '⚪'
-  const sig = SIGNAL_LABEL[pos.signal] ?? pos.signal
-  const header = type === 'new'
-    ? `${em} **새 포지션 등록** | ${pos.ticker} · ${pos.name}  \`${sig}\``
-    : `🔄 **포지션 최신화** | ${pos.ticker} · ${pos.name}  \`${sig}\``
-
-  const entryLine = pos.entryType === 'lump'
-    ? `일괄 ${fmtPrice(pos.ticker, pos.entries[0]?.price ?? 0)}`
-    : pos.entries.map((e, i) => `${i + 1}차 ${fmtPrice(pos.ticker, e.price)} (${e.ratio}%)`).join(' / ')
-
-  const targetLine = pos.targets
-    .map((t, i) => `${i + 1}차 ${fmtPrice(pos.ticker, t.price)}`)
-    .join(' · ')
-
-  try {
-    const res = await fetch(webhookUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content: [header, `진입: ${entryLine}`, `목표: ${targetLine}`, `손절: ${fmtPrice(pos.ticker, pos.stopLoss)}`].join('\n') }),
-    })
-    if (!res.ok) console.error(`Discord 알림 실패: ${res.status}`)
-  } catch (err) {
-    console.error('Discord 알림 네트워크 에러:', err)
-  }
-}
 
 function toPosition(row: DbPosition): Position {
   return {
@@ -115,9 +71,7 @@ export async function POST(req: NextRequest) {
     },
   })
 
-  const pos = toPosition(row)
-  await sendPositionAlert(pos, 'new')
-  return NextResponse.json(pos, { status: 201 })
+  return NextResponse.json(toPosition(row), { status: 201 })
 }
 
 export async function PATCH(req: NextRequest) {
@@ -149,9 +103,7 @@ export async function PATCH(req: NextRequest) {
     },
   })
 
-  const pos = toPosition(row)
-  await sendPositionAlert(pos, 'updated')
-  return NextResponse.json(pos)
+  return NextResponse.json(toPosition(row))
 }
 
 export async function DELETE(req: NextRequest) {

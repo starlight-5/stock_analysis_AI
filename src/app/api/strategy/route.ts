@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma'
 import { fetchStockData } from '@/lib/dataSource'
 import { calcIndicators, getSnapshot } from '@/lib/indicators'
 import { fetchLivePrice } from '@/lib/livePrice'
+import { generateText } from '@/lib/llm'
 import {
   fetchYahooNews,
   fetchEarnings,
@@ -175,14 +176,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ strategy: null, snapshot: null })
     }
 
-    // forceRefresh=true: 포지션 컨텍스트 포함하여 Gemini 분석
-    let positionContext = ''
-    if (userId) {
-      const position = await prisma.position.findFirst({
-        where: { userId, ticker, status: 'active' },
-      })
-      if (position) positionContext = buildPositionContext(position, isKR)
+    // forceRefresh=true: Gemini 를 호출하므로 로그인 사용자만 (비로그인 반복 호출로 할당량이 소진되는 것 방지)
+    if (!userId) {
+      return NextResponse.json({ error: '재분석은 로그인 후 사용할 수 있습니다.' }, { status: 401 })
     }
+
+    // 포지션 컨텍스트 포함하여 Gemini 분석
+    let positionContext = ''
+    const position = await prisma.position.findFirst({
+      where: { userId, ticker, status: 'active' },
+    })
+    if (position) positionContext = buildPositionContext(position, isKR)
 
     // 1. 주가 데이터 페치
     const result = await fetchStockData(ticker)
@@ -194,10 +198,6 @@ export async function POST(req: NextRequest) {
     const indicators = calcIndicators(bars)
     snap = getSnapshot(bars, indicators)
 
-    // 3. Gemini API 키 확인
-    const geminiApiKey = process.env.GEMINI_API_KEY
-    if (!geminiApiKey) throw new Error('GEMINI_API_KEY가 설정되지 않았습니다.')
-
     // 4. 뉴스 + 실적 + 실시간 현재가 병렬 fetch
     const [news, earnings, livePrice] = await Promise.all([
       fetchYahooNews(ticker), fetchEarnings(ticker), fetchLivePrice(ticker),
@@ -205,28 +205,10 @@ export async function POST(req: NextRequest) {
 
     const prompt = buildPrompt(ticker, todayKST(), snap, news, earnings, positionContext, entryPrice, livePrice.price)
 
-    // 5. Gemini REST API 호출
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=${geminiApiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(30000),
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0, maxOutputTokens: 2048 },
-        }),
-      }
-    )
-
-    if (!response.ok) {
-      const errorText = await response.text()
-      throw new Error(`Gemini REST API 에러 (HTTP ${response.status}): ${errorText}`)
-    }
-
-    const resJson = await response.json()
-    const rawText = resJson.candidates?.[0]?.content?.parts?.[0]?.text
-    if (!rawText) throw new Error('Gemini API 응답에서 분석 결과를 찾을 수 없습니다.')
+    // 5. LLM 호출 (모델은 LLM_MODEL_DEFAULT, 키 없으면 예외 → 아래에서 규칙 기반으로 대체)
+    const { text: rawText } = await generateText({
+      prompt, json: true, temperature: 0, maxOutputTokens: 2048, timeoutMs: 30000,
+    })
 
     // 6. 파싱 및 응답
     const strategy = parseStrategyResponse(rawText, ticker)

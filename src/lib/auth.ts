@@ -12,6 +12,7 @@ import GoogleProvider from 'next-auth/providers/google'
 import CredentialsProvider from 'next-auth/providers/credentials'
 import bcrypt from 'bcryptjs'
 import { prisma } from './prisma'
+import { isAdminEmail } from './authz'
 
 export const authOptions: NextAuthOptions = {
   adapter: PrismaAdapter(prisma),
@@ -70,13 +71,17 @@ export const authOptions: NextAuthOptions = {
     },
   },
   callbacks: {
-    async signIn({ user }) {
+    async signIn({ user, account, profile }) {
       if (!user.email) return false
 
-      // 관리자는 환경변수로 직접 허용
-      const adminEmail = process.env.ADMIN_EMAIL
-        ?? process.env.ALLOWED_EMAILS?.split(',')[0]?.trim()
-      if (adminEmail && user.email === adminEmail) return true
+      // Google 은 이메일 검증이 된 계정만 받는다
+      if (account?.provider === 'google' && (profile as { email_verified?: boolean } | undefined)?.email_verified === false) {
+        return false
+      }
+
+      // 관리자는 환경변수로 직접 허용 — 단, 이메일 소유가 검증되는 Google 로그인일 때만.
+      // (비밀번호 계정은 이메일 소유 확인 없이 만들어졌을 수 있으므로 관리자 이메일로는 쓸 수 없다)
+      if (isAdminEmail(user.email)) return account?.provider === 'google'
 
       // 관리자에 의해 차단된 이메일 확인
       const ban = await prisma.bannedEmail.findFirst({
@@ -90,12 +95,10 @@ export const authOptions: NextAuthOptions = {
       })
       return !!request
     },
-    async jwt({ token, user }) {
+    async jwt({ token, user, account }) {
       if (user) {
         token.id = user.id
-        const adminEmail = process.env.ADMIN_EMAIL
-          ?? process.env.ALLOWED_EMAILS?.split(',')[0]?.trim()
-        token.isAdmin = !!user.email && user.email === adminEmail
+        token.isAdmin = isAdminEmail(user.email) && account?.provider === 'google'
       }
       return token
     },
