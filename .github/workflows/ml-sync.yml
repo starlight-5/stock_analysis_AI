@@ -27,7 +27,7 @@ jobs:
           cache: pip
           cache-dependency-path: ml/requirements-sync.txt
       - name: 의존성 (버전 고정, 바이너리 휠만)
-        run: "pip install --only-binary ':all:' -r ml/requirements-sync.txt"
+        run: "pip install --require-hashes --only-binary ':all:' -r ml/requirements-sync.txt"
       - name: 동기화
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
