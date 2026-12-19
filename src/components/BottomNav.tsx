@@ -15,6 +15,7 @@ const ICONS: Record<string, React.ReactNode> = {
   home: <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />,
   positions: <><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18" /></>,
   recommendations: <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />,
+  ml: <><path d="M3 3v18h18" /><path d="m7 15 4-4 3 3 5-6" /><circle cx="19" cy="8" r="1.5" /></>,
   admin: <><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z" /><path d="m9 12 2 2 4-4" /></>,
   settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></>,
 }
@@ -48,9 +49,16 @@ export default function BottomNav() {
     { path: '/',                 label: '홈',    icon: 'home' },
     { path: '/positions',        label: '포지션', icon: 'positions', badge: activeCount || undefined },
     { path: '/recommendations',  label: '추천',   icon: 'recommendations' },
-    ...(isAdmin ? [{ path: '/admin', label: '관리', icon: 'admin' }] : []),
+    ...(isAdmin ? [
+      { path: '/admin/ml',       label: '타점',   icon: 'ml' },
+      { path: '/admin',          label: '관리',   icon: 'admin' },
+    ] : []),
     { path: '/settings',         label: '설정',   icon: 'settings' },
   ]
+  // 가장 길게 일치하는 탭 하나만 활성: /admin/ml 에서 '관리'까지 함께 켜지지 않게
+  const activePath = tabs
+    .filter(t => t.path === '/' ? pathname === '/' : pathname === t.path || pathname.startsWith(t.path + '/'))
+    .reduce<string | null>((best, t) => (best && best.length >= t.path.length ? best : t.path), null)
 
   return (
     <nav style={{
@@ -62,7 +70,7 @@ export default function BottomNav() {
     }}>
       <div style={{ display: 'flex', width: '100%', maxWidth: 720 }}>
         {tabs.map(tab => {
-          const active = tab.path === '/' ? pathname === '/' : pathname.startsWith(tab.path)
+          const active = tab.path === activePath
           return (
             <button
               key={tab.path}
