@@ -6,8 +6,12 @@
  *
  *   역할        환경 변수              기본값
  *   default     LLM_MODEL_DEFAULT      gemini:gemini-3.1-flash-lite   (기존 전략 분석·종목 선정·섹터)
- *   analyst     LLM_MODEL_ANALYST      LLM_MODEL_DEFAULT              (토론 분석가 4명 — 기획: Gemini Flash)
- *   moderator   LLM_MODEL_MODERATOR    LLM_MODEL_DEFAULT              (토론 사회자 — 기획: Gemini Pro)
+ *   analyst     LLM_MODEL_ANALYST      LLM_MODEL_DEFAULT              (토론 분석가 4명)
+ *   moderator   LLM_MODEL_MODERATOR    LLM_MODEL_DEFAULT              (토론 사회자)
+ *
+ * 토론 모델 결정 (2026-12-20): 무료 키로 분석가·사회자 모두 gemini-3.1-flash-lite.
+ * 기획서는 분석가 Flash·사회자 Pro 였으나 무료 등급에서 Pro 는 할당량이 없고 3.8-flash 는 하루 20회라 매일 토론이 안 된다.
+ * 결제를 등록하면 위 환경 변수만 바꾸면 된다 (docs/ml-agents.md).
  *
  * 공급자 접두어가 없으면 gemini 로 본다. API 키는 URL 이 아니라 헤더로 보낸다 (로그에 키가 남지 않게).
  */
@@ -24,6 +28,8 @@ export interface GenerateOptions {
   timeoutMs?: number
   /** true 면 JSON 으로만 답하게 요청한다 */
   json?: boolean
+  /** 0 이면 일시적 오류에도 다시 시도하지 않는다 (기본: 2번 더 시도) */
+  retries?: 0
 }
 
 export interface GenerateResult {
@@ -32,7 +38,7 @@ export interface GenerateResult {
   model: string
 }
 
-interface ProviderRequest extends Required<Omit<GenerateOptions, 'role' | 'model'>> {
+interface ProviderRequest extends Required<Omit<GenerateOptions, 'role' | 'model' | 'retries'>> {
   modelName: string
 }
 
@@ -106,15 +112,25 @@ export async function generateText(opts: GenerateOptions): Promise<GenerateResul
   const { provider, modelName } = parseModel(spec)
   const call = PROVIDERS[provider]
   if (!call) throw new LlmError(`지원하지 않는 LLM 공급자: ${provider}`)
-  const text = await call({
+  const req = {
     prompt: opts.prompt,
     modelName,
     temperature: opts.temperature ?? 0,
     maxOutputTokens: opts.maxOutputTokens ?? 2048,
     timeoutMs: opts.timeoutMs ?? 30_000,
     json: opts.json ?? false,
-  })
-  return { text, model: `${provider}:${modelName}` }
+  }
+  // 일시적인 오류(분당 한도 429, 과부하 500·503)는 잠시 뒤 다시 시도한다
+  const waits = opts.retries === 0 ? [] : [5_000, 20_000]
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return { text: await call(req), model: `${provider}:${modelName}` }
+    } catch (e) {
+      const retryable = e instanceof LlmError && [429, 500, 503].includes(e.status ?? 0)
+      if (!retryable || attempt >= waits.length) throw e
+      await new Promise((r) => setTimeout(r, waits[attempt]))
+    }
+  }
 }
 
 /** 응답 앞뒤의 ```json 펜스를 걷어 내고 JSON 으로 읽는다 */
