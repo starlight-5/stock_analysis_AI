@@ -281,10 +281,13 @@ export async function stepVerdicts(date: string, say: (s: string) => void) {
   ])
   const sm = new Map(sums.map((s) => [s.ticker, s.score]))
   const out = decideAll(preds.map((p) => ({ ...p, score: sm.get(p.ticker) ?? null })))
-  await prisma.$transaction(out.map((v) => prisma.mlPrediction.update({
-    where: { date_ticker: { date, ticker: v.ticker } },
-    data: { verdict: v.verdict, verdictReasons: v.reasons, verdictVersion: VERDICT_VERSION },
-  })))
+  // 113건을 한 번에 (건별 update 트랜잭션은 풀러 왕복 때문에 5초 제한을 넘긴다)
+  const rows = JSON.stringify(out.map((v) => ({ ticker: v.ticker, verdict: v.verdict, reasons: v.reasons })))
+  await prisma.$executeRaw`
+    UPDATE "dl_prediction" AS d
+    SET "verdict" = x.verdict, "verdictReasons" = x.reasons, "verdictVersion" = ${VERDICT_VERSION}
+    FROM jsonb_to_recordset(${rows}::jsonb) AS x(ticker text, verdict text, reasons jsonb)
+    WHERE d."date" = ${date} AND d."ticker" = x.ticker`
   const enters = out.filter((v) => v.verdict === 'enter').map((v) => v.ticker)
   say(`진입 판단: 지금 진입 ${enters.length}종목${enters.length ? ' (' + enters.join(' ') + ')' : ''}`)
 }
