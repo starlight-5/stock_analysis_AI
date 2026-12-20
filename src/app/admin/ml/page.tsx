@@ -1,13 +1,13 @@
 'use client'
 /**
- * 관리자 전용: 타점 대시보드 — 딥러닝 예측 × 가상 분석가 토론 × 진입 판단 일일 기록.
+ * 관리자 전용: 타점 — 딥러닝 예측 × 가상 분석가 토론 × 진입 판단 일일 기록.
  *
- *   히어로     : 날짜 선택·실행 상태, 배경은 SPY 60일 캔들 (실제 일봉)
- *   지표 카드  : 지금 진입 · 토론 · 예측 · 환각률
- *   본문       : 지금 진입 종목(30일 추이) | 토론 후보(사회자 요약, 눌러서 분석가 의견)
- *                누적 성적표                | 예측 순위 (상위 15 / 지금 진입 / 비추천 / 판단 보류)
+ *   위    : 실행 날짜 탭, 오늘의 결론 한 문장, 지금 진입 / 대기 / 비추천 비율 띠
+ *   가운데: 결정 표 — 토론한 종목과 지금 진입 종목을 한 줄씩. 줄을 누르면 그 자리에서
+ *           사회자 요약 · 분석가 의견 · 30거래일 종가 · 판정 근거가 펼쳐진다.
+ *   그 아래: 전체 순위(접힘), 누적 성적표 | 실행 로그
  */
-import { Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import AdminGuard from '@/components/AdminGuard'
 import { HEADER_H, BOTTOM_NAV_H } from '@/components/ui'
@@ -30,109 +30,63 @@ type Opinion = {
   payload: { thesis?: string; rebuttal?: string; target?: string; change_reason?: string; risks?: string[] }
 }
 type Outcome = { ticker: string; label: number; hitDay: number | null; exitReturn: number }
-type Bar = { d: string; o: number; h: number; l: number; c: number }
 type Day = {
   run: (Run & { log: string[]; progress: Record<string, unknown> }) | null
   predictions: Pred[]; candidates: Cand[]; summaries: Summary[]; opinions: Opinion[]; outcomes: Outcome[]
-  spark?: Record<string, number[]>; spy?: Bar[]
+  spark?: Record<string, number[]>
 }
 
-const ANALYST: Record<string, string> = { value: '가치투자자', growth: '성장주 발굴가', macro: '매크로 전략가', risk: '리스크 관리자' }
+const ANALYSTS: [string, string][] = [['growth', '성장주 발굴가'], ['value', '가치투자자'], ['macro', '매크로 전략가'], ['risk', '리스크 관리자']]
+const ANALYST = Object.fromEntries(ANALYSTS) as Record<string, string>
 const STATUS: Record<string, [string, string]> = {
-  done: ['완료', '#34D399'], running: ['진행 중', '#FBBF24'], pending: ['대기', '#9CA3AF'],
-  holiday: ['휴장', '#9CA3AF'], error: ['오류', '#F87171'],
+  done: ['완료', '#3FB68B'], running: ['진행 중', '#E5B045'], pending: ['대기', '#8892A6'],
+  holiday: ['휴장', '#8892A6'], error: ['오류', '#F2545B'],
 }
 const LABEL: Record<number, string> = { 1: '목표가 먼저', 0: '시간 초과', [-1]: '손절가 먼저' }
-const VERDICT_COLOR: Record<Verdict, string> = { enter: 'var(--color-up)', wait: 'var(--mlx-muted)', avoid: 'var(--color-down)' }
+const V_COLOR: Record<Verdict, string> = { enter: 'var(--color-up)', wait: 'var(--mlb-muted)', avoid: 'var(--color-down)' }
+const V_ORDER: Record<string, number> = { enter: 0, wait: 1, avoid: 2 }
+const WEEK = ['일', '월', '화', '수', '목', '금', '토']
 
 const pct = (x: number | null | undefined, d = 1) => (x == null || !Number.isFinite(x) ? '—' : `${(x * 100).toFixed(d)}%`)
 const sgn = (x: number) => `${x > 0 ? '+' : ''}${x}`
 const tone = (x: number | null | undefined) => {
-  if (x == null || x === 0) return 'var(--mlx-muted)'
+  if (x == null || x === 0) return 'var(--mlb-muted)'
   return x > 0 ? 'var(--color-up)' : 'var(--color-down)'
 }
+const stanceColor = (s: string) => {
+  if (s === '매수') return 'var(--color-up)'
+  if (s === '매도') return 'var(--color-down)'
+  return 'var(--mlb-muted)'
+}
+const dayOf = (d: string) => new Date(`${d}T00:00:00Z`)
+const shortDate = (d: string) => { const x = dayOf(d); return `${x.getUTCMonth() + 1}/${x.getUTCDate()} ${WEEK[x.getUTCDay()]}` }
+const longDate = (d: string) => { const x = dayOf(d); return `${x.getUTCMonth() + 1}월 ${x.getUTCDate()}일` }
+const NUM_WORD = ['', '한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열']
 
-/* ── 작은 그림들 ───────────────────────────────────────────── */
-
-function Spark({ data, w = 84, h = 28 }: Readonly<{ data?: number[]; w?: number; h?: number }>) {
-  if (!data || data.length < 2) return <span style={{ color: 'var(--mlx-muted)', fontSize: 12 }}>—</span>
+/** 펼친 줄의 30거래일 종가 (면적 채움) */
+function Chart({ data }: Readonly<{ data?: number[] }>) {
+  if (!data || data.length < 2) return <p className="mlb-dim">가격 기록이 없습니다.</p>
+  const W = 400, H = 120
   const lo = Math.min(...data), hi = Math.max(...data), span = hi - lo || 1
-  const pts = data.map((v, i) => `${(i / (data.length - 1)) * w},${h - 2 - ((v - lo) / span) * (h - 4)}`).join(' ')
-  const up = data[data.length - 1] >= data[0]
-  const chg = (data[data.length - 1] / data[0] - 1) * 100
+  const pts = data.map((v, i) => [(i / (data.length - 1)) * W, H - 4 - ((v - lo) / span) * (H - 8)])
+  const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ')
+  const first = data[0], last = data[data.length - 1]
+  const c = last >= first ? 'var(--color-up)' : 'var(--color-down)'
+  const chg = (last / first - 1) * 100
   return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`30거래일 ${chg >= 0 ? '+' : ''}${chg.toFixed(1)}%`}>
-      <polyline points={pts} fill="none" stroke={up ? 'var(--color-up)' : 'var(--color-down)'} strokeWidth="1.6" strokeLinejoin="round" />
-    </svg>
+    <>
+      <svg className="mlb-chart" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img"
+        aria-label={`최근 30거래일 종가 ${first.toFixed(1)}에서 ${last.toFixed(1)}, ${chg.toFixed(1)}%`}>
+        <path d={`${d} L${W} ${H} L0 ${H}Z`} fill={c} opacity=".08" />
+        <path d={d} fill="none" stroke={c} strokeWidth="1.6" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+      </svg>
+      <small className="mlb-dim num">{first.toFixed(1)} → {last.toFixed(1)}, {chg >= 0 ? '+' : ''}{chg.toFixed(1)}%</small>
+    </>
   )
 }
 
-/** 히어로 배경: SPY 실제 일봉 캔들 (오른쪽으로 갈수록 진하게) */
-function Candles({ bars }: Readonly<{ bars?: Bar[] }>) {
-  const uid = useId().replace(/:/g, '')
-  if (!bars || bars.length < 5) return null
-  const W = 720, H = 200
-  const lo = Math.min(...bars.map((b) => b.l)), hi = Math.max(...bars.map((b) => b.h)), span = hi - lo || 1
-  const y = (v: number) => H - 8 - ((v - lo) / span) * (H - 16)
-  const step = W / bars.length
-  return (
-    <svg className="mlx-candles" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
-      <defs>
-        <linearGradient id={`fade${uid}`} x1="0" x2="1">
-          <stop offset="0" stopColor="#fff" stopOpacity="0" />
-          <stop offset="1" stopColor="#fff" stopOpacity="1" />
-        </linearGradient>
-        <mask id={`mask${uid}`}><rect width={W} height={H} fill={`url(#fade${uid})`} /></mask>
-      </defs>
-      <g mask={`url(#mask${uid})`}>
-        {bars.map((b, i) => {
-          const x = i * step + step / 2
-          const c = b.c >= b.o ? '#3B82F6' : '#24427A'
-          return (
-            <g key={b.d}>
-              <line x1={x} x2={x} y1={y(b.h)} y2={y(b.l)} stroke={c} strokeWidth="1" />
-              <rect x={x - step * 0.3} width={step * 0.6} y={y(Math.max(b.o, b.c))} height={Math.max(1, Math.abs(y(b.o) - y(b.c)))} fill={c} />
-            </g>
-          )
-        })}
-      </g>
-    </svg>
-  )
-}
-
-function Badge({ status }: Readonly<{ status: string }>) {
-  const [label, c] = STATUS[status] ?? [status, '#9CA3AF']
-  return (
-    <span className="mlx-pill">
-      <span style={{ width: 8, height: 8, borderRadius: 8, background: c, boxShadow: `0 0 8px ${c}` }} />
-      {label}
-    </span>
-  )
-}
-
-function Panel({ id, title, icon, action, children, className = '' }: Readonly<{
-  id: string; title: string; icon: string; action?: React.ReactNode; children: React.ReactNode; className?: string
-}>) {
-  return (
-    <section id={id} className={`mlx-panel ${className}`}>
-      <header className="mlx-panel-head">
-        <h2><span aria-hidden="true">{icon}</span>{title}</h2>
-        {action && <div className="mlx-panel-action">{action}</div>}
-      </header>
-      {children}
-    </section>
-  )
-}
-
-/* ── 페이지 ────────────────────────────────────────────────── */
-
-const NAV: [string, string, string][] = [
-  ['mlx-overview', '요약', '◎'], ['mlx-enter', '지금 진입', '★'], ['mlx-debate', '토론 후보', '▤'],
-  ['mlx-rank', '예측 순위', '▲'], ['mlx-score', '누적 성적표', '◆'], ['mlx-logs', '실행 로그', '≡'],
-]
-
-type Tab = 'top' | 'enter' | 'avoid' | 'hold'
-const TABS: [Tab, string][] = [['top', '상위 15'], ['enter', '지금 진입'], ['avoid', '비추천'], ['hold', '판단 보류']]
+type Tab = 'all' | 'enter' | 'avoid' | 'hold'
+const TABS: [Tab, string][] = [['all', '전체'], ['enter', '지금 진입'], ['avoid', '비추천'], ['hold', '판단 보류']]
 
 function MlDaily() {
   const router = useRouter()
@@ -143,13 +97,10 @@ function MlDaily() {
   // 날짜 목록 상태: 받기 전에는 '기록 없음' 문구를 띄우지 않는다
   const [listState, setListState] = useState<'loading' | 'ok' | 'error'>('loading')
   const [day, setDay] = useState<Day | null>(null)
-  const [open, setOpen] = useState<string | null>(null)
-  const [tab, setTab] = useState<Tab>('top')
+  const [open, setOpen] = useState<Set<string>>(new Set())
+  const [showAll, setShowAll] = useState(false)
+  const [tab, setTab] = useState<Tab>('all')
   const [busy, setBusy] = useState(false)
-  const [active, setActive] = useState('mlx-overview')
-  // Next 는 이전에 본 화면을 숨긴 채 DOM 에 남겨 둘 수 있어서, 구역은 이 화면 안에서만 찾는다
-  const rootRef = useRef<HTMLDivElement>(null)
-  const lockUntil = useRef(0) // 메뉴를 누른 직후 부드러운 스크롤 동안은 누른 항목을 유지
   const date = params.get('date') ?? runs[0]?.date ?? null
 
   const loadList = () => fetch('/api/admin/ml/daily').then((r) => {
@@ -165,25 +116,6 @@ function MlDaily() {
     fetch(`/api/admin/ml/daily?date=${date}`).then((r) => r.json()).then(setDay).catch(() => setDay(null))
   }, [date])
 
-  // 사이드바: 화면 위쪽 35% 선을 지난 구역을 강조
-  useEffect(() => {
-    if (!day) return
-    const onScroll = () => {
-      if (Date.now() < lockUntil.current) return
-      // 두 열이라 문서 순서 대신 '가장 최근에 위로 지나간' 구역(=top 이 가장 큰 것)을 고른다
-      const line = Math.max(140, window.innerHeight * 0.35)
-      let cur = NAV[0][0], best = -Infinity
-      for (const [id] of NAV) {
-        const top = rootRef.current?.querySelector(`#${id}`)?.getBoundingClientRect().top
-        if (top != null && top <= line && top > best) { best = top; cur = id }
-      }
-      setActive(cur)
-    }
-    onScroll()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [day])
-
   const resume = async () => {
     if (!date) return
     setBusy(true)
@@ -195,426 +127,391 @@ function MlDaily() {
   }
 
   const sum = useMemo(() => new Map((day?.summaries ?? []).map((s) => [s.ticker, s])), [day])
-  const pred = useMemo(() => new Map((day?.predictions ?? []).map((p) => [p.ticker, p])), [day])
   const outc = useMemo(() => new Map((day?.outcomes ?? []).map((o) => [o.ticker, o])), [day])
-  const preds = day?.predictions ?? []
+  const cand = useMemo(() => new Map((day?.candidates ?? []).map((c) => [c.ticker, c])), [day])
+  const preds = useMemo(() => day?.predictions ?? [], [day])
   const ranked = preds.filter((p) => !p.hold)
   const rankOf = new Map(ranked.map((p, i) => [p.ticker, i + 1]))
   const holds = preds.filter((p) => p.hold)
+  const count = { enter: 0, wait: 0, avoid: 0 }
+  for (const p of preds) if (p.verdict && p.verdict in count) count[p.verdict as Verdict]++
   const enters = preds.filter((p) => p.verdict === 'enter')
-  const avoidN = preds.filter((p) => p.verdict === 'avoid').length
   const halluc = day?.summaries.length ? day.summaries.reduce((s, x) => s + x.hallucinationRate, 0) / day.summaries.length : null
-  const tabRows: Pred[] = {
-    top: ranked.slice(0, 15),
+
+  // 결정 표: 토론한 종목 + 토론 없이 지금 진입이 된 종목. 판정 순, 같은 판정은 상승 확률 순.
+  const rows = useMemo(() => {
+    const ts = new Set([...(day?.candidates ?? []).map((c) => c.ticker), ...preds.filter((p) => p.verdict === 'enter').map((p) => p.ticker)])
+    return preds.filter((p) => ts.has(p.ticker))
+      .sort((a, b) => (V_ORDER[a.verdict ?? ''] ?? 3) - (V_ORDER[b.verdict ?? ''] ?? 3) || b.pUp - a.pUp)
+  }, [day, preds])
+  // 날짜가 바뀌면 첫 줄만 펼친다
+  useEffect(() => { setOpen(new Set(rows[0] ? [rows[0].ticker] : [])) }, [rows])
+  const toggle = (t: string) => setOpen((s) => { const n = new Set(s); if (n.has(t)) n.delete(t); else n.add(t); return n })
+
+  const listRows: Pred[] = {
+    all: ranked,
     enter: enters,
     avoid: preds.filter((p) => p.verdict === 'avoid'),
     hold: holds,
   }[tab]
 
+  const lead = (() => {
+    if (!day) return null
+    if (!enters.length) return <>오늘은 진입 조건을 모두 갖춘 종목이 없습니다.</>
+    const n = enters.length
+    return <>오늘 들어갈 만한 종목은 <span className="mlb-hot">{enters.map((p) => p.ticker).join(', ')}</span>{n <= 10 ? ` ${NUM_WORD[n]} 개` : ` ${n}개`}입니다.</>
+  })()
+
   return (
-    <div ref={rootRef} className="mlx" style={{ paddingTop: HEADER_H + 20, paddingBottom: BOTTOM_NAV_H + 32 }}>
+    <div className="mlb" style={{ paddingTop: HEADER_H + 12, paddingBottom: BOTTOM_NAV_H + 40 }}>
       <style>{CSS}</style>
-      <div className="mlx-shell">
-        {/* ── 사이드바 ── */}
-        <aside className="mlx-side" aria-label="타점 메뉴">
-          <div className="mlx-side-brand"><b>타점</b><small>관리자 전용</small></div>
-          <nav className="mlx-side-nav">
-            {NAV.map(([id, label, icon]) => {
-              const count: Record<string, number | null> = {
-                'mlx-enter': day ? enters.length : null, 'mlx-debate': day ? day.candidates.length : null,
-                'mlx-rank': day ? ranked.length : null, 'mlx-score': resolved,
-              }
+      <div className="mlb-wrap">
+        {/* ── 날짜 탭 ── */}
+        <div className="mlb-top">
+          <b>타점</b>
+          <nav className="mlb-dates" aria-label="실행 날짜">
+            {listState === 'loading' && <span className="mlb-dim">불러오는 중</span>}
+            {listState === 'error' && <span className="mlb-dim">날짜 목록을 불러오지 못했습니다</span>}
+            {runs.map((r) => {
+              const [label, c] = STATUS[r.status] ?? [r.status, '#8892A6']
               return (
-                <a key={id} href={`#${id}`} className={active === id ? 'on' : ''} aria-current={active === id ? 'true' : undefined}
-                  onClick={(e) => {
-                    e.preventDefault()
-                    rootRef.current?.querySelector(`#${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                    setActive(id)
-                    lockUntil.current = Date.now() + 1200
-                  }}>
-                  <span aria-hidden="true">{icon}</span>{label}
-                  {count[id] != null && <em>{count[id]}</em>}
-                </a>
+                <button key={r.date} type="button" className={r.date === date ? 'on' : ''} aria-current={r.date === date ? 'date' : undefined}
+                  title={`${r.date} ${label}`} onClick={() => router.push(`/admin/ml?date=${r.date}`)}>
+                  <i style={{ background: c }} />{shortDate(r.date)}
+                </button>
               )
             })}
           </nav>
-          <div className="mlx-side-dates">
-            <h3>실행 날짜</h3>
-            {listState === 'loading' && <p>불러오는 중</p>}
-            {listState === 'ok' && runs.length === 0 && <p>아직 실행 기록이 없습니다.</p>}
-            {runs.map((r) => (
-              <button key={r.date} className={r.date === date ? 'on' : ''} onClick={() => router.push(`/admin/ml?date=${r.date}`)}>
-                <span>{r.date}</span>
-                <i style={{ background: (STATUS[r.status] ?? ['', '#9CA3AF'])[1] }} title={(STATUS[r.status] ?? [r.status])[0]} />
-              </button>
-            ))}
-          </div>
-          <label className="mlx-side-select">
-            <span className="mlx-sr">실행 날짜</span>
-            <select value={date ?? ''} onChange={(e) => router.push(`/admin/ml?date=${e.target.value}`)} disabled={!runs.length}>
-              {runs.map((r) => <option key={r.date} value={r.date}>{r.date} 장</option>)}
-            </select>
-          </label>
-          <button className="mlx-btn ghost mlx-side-home" onClick={() => router.push('/admin')}>관리 홈</button>
-        </aside>
+        </div>
 
-      <div className="mlx-wrap">
-        {/* ── 히어로 ── */}
-        <section id="mlx-overview" className="mlx-hero">
-          <Candles bars={day?.spy} />
-          <div className="mlx-hero-top">
-            <div>
-              <h1>오늘의 타점</h1>
-              <p>딥러닝 예측과 가상 분석가 4명의 토론으로 매긴 미국 113종목 진입 판단입니다. 참고용이며 투자 권유가 아닙니다.</p>
-            </div>
-            <div className="mlx-hero-ctrl">
-              {day?.run && <Badge status={day.run.status} />}
-              {date && <span className="mlx-pill">{date} 장{day?.run?.mailSentAt ? ', 메일 보냄' : ''}</span>}
-              {day?.run && day.run.status !== 'done' && day.run.status !== 'holiday' && (
-                <button className="mlx-btn" onClick={resume} disabled={busy}>{busy ? '실행 중…' : '이어서 실행'}</button>
-              )}
-            </div>
-          </div>
+        {!date && listState === 'loading' && <div className="mlb-empty">실행 기록을 불러오는 중입니다.</div>}
+        {!date && listState === 'error' && <div className="mlb-empty">실행 기록을 불러오지 못했습니다. 새로고침해 보세요.</div>}
+        {!date && listState === 'ok' && <div className="mlb-empty">첫 실행을 기다리는 중입니다. 평일 미국 장 마감 뒤(KST 07:10부터) 자동으로 시작됩니다.</div>}
+        {date && !day && <div className="mlb-empty">{longDate(date)} 기록을 불러오는 중입니다.</div>}
 
-          <div className="mlx-stats">
-            <div className="mlx-stat accent">
-              <span>지금 진입</span>
-              <strong>{day ? `${enters.length}종목` : '—'}</strong>
-              <em>{enters.length ? enters.map((p) => p.ticker).join(', ') : '조건을 모두 갖춘 종목 없음'}</em>
-            </div>
-            <div className="mlx-stat">
-              <span>토론</span>
-              <strong>{day ? `${day.summaries.length} / ${day.candidates.length}` : '—'}</strong>
-              <em>딥러닝 상위 4 + 무작위 4</em>
-            </div>
-            <div className="mlx-stat">
-              <span>예측 종목</span>
-              <strong>{day ? ranked.length : '—'}</strong>
-              <em>{holds.length ? `판단 보류 ${holds.map((h) => h.ticker).join(', ')}` : '판단 보류 없음'}, 비추천 {avoidN}</em>
-            </div>
-            <div className="mlx-stat">
-              <span>평균 환각률</span>
-              <strong>{pct(halluc)}</strong>
-              <em>토론에서 근거 없이 나온 숫자 비율</em>
-            </div>
-          </div>
-        </section>
+        {date && day && (
+          <>
+            {/* ── 결론 ── */}
+            <header className="mlb-lead">
+              <div>
+                <h1>{lead}</h1>
+                <p>상승 확률 상위 20% 안에 들고, 토론 찬성이나 상승 추세가 받쳐 주며, 토론에서 반대가 나오지 않은 종목입니다. 나머지는 조건이 하나 이상 빠져 대기나 비추천으로 남았습니다.</p>
+              </div>
+              <div className="mlb-side">
+                <span>{longDate(date)} 장 마감 기준{day.run?.mailSentAt ? ', 메일 보냄' : ''}</span>
+                {day.run && day.run.status !== 'done' && (
+                  <span style={{ color: (STATUS[day.run.status] ?? ['', '#8892A6'])[1] }}>
+                    {(STATUS[day.run.status] ?? [day.run.status])[0]} (단계 {day.run.step})
+                  </span>
+                )}
+                <span>판단 보류 <b>{holds.length ? holds.map((h) => h.ticker).join(', ') : '없음'}</b></span>
+                <span>평균 환각률 <b className="num">{pct(halluc)}</b></span>
+                {day.run && day.run.status !== 'done' && day.run.status !== 'holiday' && (
+                  <button type="button" className="mlb-btn" onClick={resume} disabled={busy}>{busy ? '실행 중…' : '이어서 실행'}</button>
+                )}
+              </div>
+            </header>
 
-        {!date && listState === 'loading' && <div className="mlx-empty">실행 기록을 불러오는 중입니다.</div>}
-        {!date && listState === 'error' && <div className="mlx-empty">실행 기록을 불러오지 못했습니다. 새로고침해 보세요.</div>}
-        {!date && listState === 'ok' && <div className="mlx-empty">첫 실행을 기다리는 중입니다. 평일 미국 장 마감 뒤(KST 07:10부터) 자동으로 시작됩니다.</div>}
-        {date && !day && <div className="mlx-empty">{date} 기록을 불러오는 중입니다.</div>}
+            {preds.length > 0 && (
+              <div className="mlb-split-wrap">
+                <div className="mlb-split" aria-hidden="true">
+                  <i style={{ flex: count.enter, background: 'var(--color-up)' }} />
+                  <i style={{ flex: count.wait, background: '#3A4356' }} />
+                  <i style={{ flex: count.avoid, background: 'var(--color-down)' }} />
+                </div>
+                <div className="mlb-split-l">
+                  <span><b className="num">{count.enter}</b>지금 진입</span>
+                  <span><b className="num">{count.wait}</b>대기</span>
+                  <span><b className="num">{count.avoid}</b>비추천</span>
+                </div>
+              </div>
+            )}
 
-        {day && (
-          <div className="mlx-grid">
-            <div className="mlx-col">
-            {/* ── 지금 진입 ── */}
-            <Panel id="mlx-enter" title="지금 진입" icon="★" action={`${date} 종가 기준`} className="a">
-              {enters.length === 0 ? (
-                <div className="mlx-none">오늘은 상위 20% 상승 확률과 토론 찬성·상승 추세를 함께 갖춘 종목이 없습니다.</div>
-              ) : (
-                <table className="mlx-table">
-                  <thead><tr><th>종목</th><th className="r">상승 확률</th><th className="r">토론</th><th className="r">30일</th></tr></thead>
-                  <tbody>{enters.map((p) => {
-                    const s = sum.get(p.ticker)
-                    return (
-                      <tr key={p.ticker} title={(p.verdictReasons ?? []).join('\n')}>
-                        <td><b>{p.ticker}</b><small>{rankOf.get(p.ticker)}위</small></td>
-                        <td className="r num">{pct(p.pUp, 0)}</td>
-                        <td className="r num" style={{ color: tone(s?.score) }}>{s ? sgn(s.score) : '—'}</td>
-                        <td className="r"><Spark data={day.spark?.[p.ticker]} /></td>
-                      </tr>
-                    )
-                  })}</tbody>
-                </table>
-              )}
-              <p className="mlx-foot">종목 화면에서는 현재가를 더해 다시 판단합니다. 1차 진입가보다 1% 넘게 위면 대기로 바뀝니다.</p>
-            </Panel>
-            {/* ── 누적 성적표 ── */}
-            <Panel id="mlx-score" title="누적 성적표" icon="◆" action={`확정 ${resolved}건`} className="c">
-              <ul className="mlx-rows">
-                <li className="head"><span>비교 대상</span><span>건수</span><span>목표 먼저</span><span>평균</span></li>
-                {card.map((l) => (
-                  <li key={l.key} className={l.key === 'verdict_enter' ? 'hl' : ''}>
-                    <span>{l.name}</span>
-                    <span className="num">{l.n}</span>
-                    <span className="num">{pct(l.hitRate, 0)}</span>
-                    <span className="num" style={{ color: tone(l.avgReturn) }}>{l.avgReturn == null ? '—' : `${l.avgReturn > 0 ? '+' : ''}${(l.avgReturn * 100).toFixed(2)}%`}</span>
-                  </li>
-                ))}
-              </ul>
-              <p className="mlx-foot">예측일 종가에 사서 10거래일 안에 +2ATR(목표)와 −1ATR(손절) 중 먼저 닿은 쪽으로 셉니다. 3개월은 쌓여야 비교할 만합니다.</p>
-            </Panel>
+            {/* ── 결정 표 ── */}
+            <section className="mlb-tbl" aria-label="토론한 종목과 지금 진입 종목">
+              <div className="mlb-h" aria-hidden="true">
+                <span /><span>종목</span><span>판정</span><span>한 줄 요약</span><span className="r">상승 확률</span><span className="r">토론</span><span className="r">분석가 4명</span>
+              </div>
+              {rows.length === 0 && <p className="mlb-none">토론한 종목이 아직 없습니다.</p>}
+              {rows.map((p) => {
+                const s = sum.get(p.ticker); const c = cand.get(p.ticker); const o = outc.get(p.ticker)
+                const v = p.verdict as Verdict | undefined
+                const isOpen = open.has(p.ticker)
+                const r2 = ANALYSTS.map(([a]) => (day.opinions ?? []).find((x) => x.ticker === p.ticker && x.analyst === a && x.round === 2))
+                const why = s?.moderator.summary ?? (p.verdictReasons ?? []).join(', ')
+                const src = c ? (c.source === 'dl_top' ? `딥러닝 ${c.rank}위로 토론` : '무작위 표본으로 토론') : '토론 없이 추세로 진입'
+                return (
+                  <div key={p.ticker} className="mlb-item">
+                    <button type="button" className="mlb-tr" aria-expanded={isOpen} aria-controls={`mlb-ex-${p.ticker}`} onClick={() => toggle(p.ticker)}>
+                      <svg className="mlb-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                      <span className="mlb-tk"><b>{p.ticker}</b><small>{src}</small></span>
+                      <span className="mlb-vd" style={{ color: v ? V_COLOR[v] : undefined }}>
+                        <i style={{ background: v ? V_COLOR[v] : 'var(--mlb-muted)' }} />{v ? VERDICT_LABEL[v] : '—'}
+                      </span>
+                      <span className="mlb-why">{why}</span>
+                      <span className="mlb-pr num"><b>{pct(p.pUp, 0)}</b><small>{rankOf.get(p.ticker) ?? '—'}위 / {ranked.length}</small></span>
+                      <span className="mlb-sc num" style={{ color: tone(s?.score) }}>{s ? sgn(s.score) : '—'}</span>
+                      <span className="mlb-votes" aria-label={r2.map((x, i) => `${ANALYSTS[i][1]} ${x?.stance ?? '없음'}`).join(', ')}>
+                        {r2.map((x, i) => (
+                          <i key={ANALYSTS[i][0]} className={x?.stance === '매수' ? 'buy' : x?.stance === '매도' ? 'sell' : ''}>{x?.stance?.slice(0, 1) ?? '·'}</i>
+                        ))}
+                      </span>
+                    </button>
+                    {isOpen && (
+                      <div className="mlb-ex" id={`mlb-ex-${p.ticker}`}>
+                        <div>
+                          {s && <><h4>사회자 요약</h4><p>{s.moderator.summary}</p></>}
+                          {s && (
+                            <>
+                              <h4>분석가 의견 (1차 → 2차 토론, 확신도 5점 만점)</h4>
+                              <ul className="mlb-an">
+                                {ANALYSTS.map(([a, name]) => {
+                                  const o1 = day.opinions.find((x) => x.ticker === p.ticker && x.analyst === a && x.round === 1)
+                                  const o2 = day.opinions.find((x) => x.ticker === p.ticker && x.analyst === a && x.round === 2)
+                                  const fin = o2 ?? o1
+                                  return (
+                                    <li key={a}>
+                                      <span className="who">{name}</span>
+                                      <b style={{ color: fin ? stanceColor(fin.stance) : undefined }}>{fin?.stance ?? '—'}</b>
+                                      <span className="mlb-dim">
+                                        {o1 && o2 && o1.stance !== o2.stance ? `${o1.stance}에서 바꿈, ` : ''}확신도 {fin?.confidence ?? '—'}
+                                        {o2?.payload.target ? `, ${ANALYST[o2.payload.target] ?? o2.payload.target} 반박` : ''}
+                                      </span>
+                                      {o1?.payload.thesis && <p>{o1.payload.thesis}</p>}
+                                    </li>
+                                  )
+                                })}
+                              </ul>
+                            </>
+                          )}
+                          {s && s.moderator.disputes?.length > 0 && (
+                            <><h4>쟁점</h4><ul className="mlb-bul">{s.moderator.disputes.map((x) => <li key={x}>{x}</li>)}</ul></>
+                          )}
+                        </div>
+                        <div>
+                          <h4>최근 30거래일 종가</h4>
+                          <Chart data={day.spark?.[p.ticker]} />
+                          <div className="mlb-levels">
+                            <div>토론 점수<b className="num" style={{ color: tone(s?.score) }}>{s ? sgn(s.score) : '토론 안 함'}</b></div>
+                            <div>상승 확률<b className="num">{pct(p.pUp, 0)}</b></div>
+                            <div>10거래일 결과<b>{o ? `${LABEL[o.label]} ${pct(o.exitReturn, 1)}` : '대기'}</b></div>
+                          </div>
+                          <h4>판정 근거</h4>
+                          <ul className="mlb-bul">{(p.verdictReasons ?? []).map((x) => <li key={x}>{x}</li>)}</ul>
+                          {v === 'enter' && <p className="mlb-note">종목 화면에서는 현재가로 다시 판단합니다. 1차 진입가보다 1% 넘게 위면 대기로 바뀝니다.</p>}
+                          {s && (
+                            <p className="mlb-note">
+                              모델 {s.model}, 근거 없는 숫자 {s.numbersUnsupported}/{s.numbersTotal}, 잘못된 인용 {s.invalidCitations}건, {(s.elapsedMs / 1000).toFixed(1)}초
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
 
-            </div>
+              <div className="mlb-rest">
+                <span>토론하지 않은 {Math.max(0, preds.length - rows.length)}종목은 상승 확률 순위로만 판정했습니다.</span>
+                <button type="button" className="mlb-btn ghost" aria-expanded={showAll} onClick={() => setShowAll((x) => !x)}>
+                  {showAll ? '전체 순위 접기' : '전체 순위 보기'}
+                </button>
+              </div>
+            </section>
 
-            <div className="mlx-col">
-            {/* ── 토론 후보 ── */}
-            <Panel id="mlx-debate" title="토론 후보" icon="▤" action="눌러서 분석가 의견 보기" className="b">
-              <ul className="mlx-news">
-                {day.candidates.map((c) => {
-                  const s = sum.get(c.ticker); const p = pred.get(c.ticker); const o = outc.get(c.ticker)
-                  const isOpen = open === c.ticker
-                  const v = p?.verdict as Verdict | undefined
-                  return (
-                    <li key={c.ticker}>
-                      <button className="mlx-news-row" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : c.ticker)}>
-                        <span className="mlx-tile">
-                          <b>{c.ticker}</b>
-                          <Spark data={day.spark?.[c.ticker]} w={70} h={22} />
-                        </span>
-                        <span className="mlx-news-body">
-                          <span className="mlx-news-title">
-                            {c.source === 'dl_top' ? `딥러닝 ${c.rank}위` : '무작위 선정'}, 상승 확률 {pct(p?.pUp, 0)}
-                            {v && <span className="mlx-chip" style={{ color: VERDICT_COLOR[v], borderColor: VERDICT_COLOR[v] }}>{VERDICT_LABEL[v]}</span>}
-                          </span>
-                          <span className="mlx-news-text">{s?.moderator.summary ?? '토론 결과 없음'}</span>
-                        </span>
-                        <span className="mlx-news-meta">
-                          <strong style={{ color: tone(s?.score) }}>{s ? sgn(s.score) : '—'}</strong>
-                          <small>{o ? `${LABEL[o.label]} ${pct(o.exitReturn, 1)}` : '결과 대기'}</small>
-                        </span>
-                      </button>
-                      {isOpen && s && <Detail s={s} ops={day.opinions.filter((x) => x.ticker === c.ticker)} />}
-                    </li>
-                  )
-                })}
-              </ul>
-            </Panel>
-
-            {/* ── 예측 순위 ── */}
-            <Panel
-              id="mlx-rank" title="예측 순위" icon="▲" className="d"
-              action={(
-                <div className="mlx-tabs" role="tablist" aria-label="예측 목록">
+            {/* ── 전체 순위 ── */}
+            {showAll && (
+              <section className="mlb-all" aria-label="전체 순위">
+                <div className="mlb-tabs" role="tablist" aria-label="전체 순위 목록">
                   {TABS.map(([k, label]) => (
-                    <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}</button>
+                    <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}</button>
                   ))}
                 </div>
-              )}
-            >
-              <div className="mlx-scroll">
-                <table className="mlx-table">
-                  <thead><tr><th>순위</th><th>종목</th><th className="r">상승</th><th className="r">시간 초과</th><th className="r">하락</th><th>추세</th><th>진입 판단</th><th className="r">결과</th></tr></thead>
-                  <tbody>
-                    {tabRows.length === 0 && <tr><td colSpan={8} className="mlx-none">해당하는 종목이 없습니다.</td></tr>}
-                    {tabRows.map((p) => {
-                      const o = outc.get(p.ticker); const v = p.verdict as Verdict | undefined
-                      return (
-                        <tr key={p.ticker}>
-                          <td className="num dim">{rankOf.get(p.ticker) ?? '—'}</td>
-                          <td><b>{p.ticker}</b>{p.hold && <small>{p.holdReason}</small>}</td>
-                          <td className="r num" style={{ color: 'var(--color-up)' }}>{pct(p.pUp)}</td>
-                          <td className="r num dim">{pct(p.pFlat)}</td>
-                          <td className="r num" style={{ color: 'var(--color-down)' }}>{pct(p.pDown)}</td>
-                          <td className="dim">{p.adxRule ? 'ADX 상승' : ''}</td>
-                          <td style={{ color: v ? VERDICT_COLOR[v] : undefined, fontWeight: v === 'enter' ? 700 : 500 }}>{v ? VERDICT_LABEL[v] : '—'}</td>
-                          <td className="r dim">{o ? `${LABEL[o.label]} ${pct(o.exitReturn, 1)}` : '대기'}</td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </Panel>
-            </div>
-          </div>
-        )}
+                <div className="mlb-scroll">
+                  <table>
+                    <thead><tr><th className="r">순위</th><th>종목</th><th>판정</th><th className="r">상승</th><th className="r">시간 초과</th><th className="r">하락</th><th>추세</th><th className="r">결과</th></tr></thead>
+                    <tbody>
+                      {listRows.length === 0 && <tr><td colSpan={8} className="mlb-none">해당하는 종목이 없습니다.</td></tr>}
+                      {listRows.map((p) => {
+                        const o = outc.get(p.ticker); const v = p.verdict as Verdict | undefined
+                        return (
+                          <tr key={p.ticker}>
+                            <td className="r num mlb-dim">{rankOf.get(p.ticker) ?? '—'}</td>
+                            <td><b>{p.ticker}</b>{p.hold && p.holdReason && <small> {p.holdReason}</small>}</td>
+                            <td style={{ color: v ? V_COLOR[v] : undefined }}>{v ? VERDICT_LABEL[v] : '—'}</td>
+                            <td className="r num">{pct(p.pUp)}</td>
+                            <td className="r num mlb-dim">{pct(p.pFlat)}</td>
+                            <td className="r num mlb-dim">{pct(p.pDown)}</td>
+                            <td className="mlb-dim">{p.adxRule ? 'ADX 상승' : ''}</td>
+                            <td className="r mlb-dim">{o ? `${LABEL[o.label]} ${pct(o.exitReturn, 1)}` : '대기'}</td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
 
-        {day?.run && (
-          <details id="mlx-logs" className="mlx-log">
-            <summary>실행 로그 (단계 {day.run.step})</summary>
-            <pre>{(day.run.log ?? []).join('\n')}</pre>
-          </details>
-        )}
-        <p className="mlx-legal">가격 데이터는 Tiingo(개인 내부 사용 한정). 분석가는 가상 인물이며 실제 인물의 의견이 아닙니다.</p>
-      </div>
-      </div>
-    </div>
-  )
-}
-
-function Detail({ s, ops }: Readonly<{ s: Summary; ops: Opinion[] }>) {
-  const list = (title: string, xs: string[]) => xs.length > 0 && (
-    <div><h3>{title}</h3><ul>{xs.map((x) => <li key={x}>{x}</li>)}</ul></div>
-  )
-  return (
-    <div className="mlx-detail">
-      <div className="mlx-analysts">
-        {Object.keys(ANALYST).map((a) => {
-          const r1 = ops.find((o) => o.analyst === a && o.round === 1)
-          const r2 = ops.find((o) => o.analyst === a && o.round === 2)
-          return (
-            <div key={a} className="mlx-analyst">
-              <b>{ANALYST[a]}</b>
-              <small>
-                {r1 ? `${r1.stance}(${r1.confidence})` : '—'} → {r2 ? `${r2.stance}(${r2.confidence})` : '—'}
-                {r2?.payload.target && `, ${ANALYST[r2.payload.target] ?? r2.payload.target} 반박`}
-              </small>
-              {r1?.payload.thesis && <p>{r1.payload.thesis}</p>}
-              {r2?.payload.rebuttal && <p className="dim">반박: {r2.payload.rebuttal}</p>}
+            {/* ── 성적표 · 로그 ── */}
+            <div className="mlb-foot">
+              <section aria-labelledby="mlb-score-h">
+                <h2 id="mlb-score-h">누적 성적표</h2>
+                {resolved === 0 ? (
+                  <p className="mlb-dim">아직 결과가 나온 예측이 없습니다. 각 예측은 10거래일이 지나면 목표가와 손절선 중 어디에 먼저 닿았는지로 채점됩니다.</p>
+                ) : (
+                  <table className="mlb-score">
+                    <thead><tr><th>비교 대상</th><th className="r">건수</th><th className="r">목표 먼저</th><th className="r">평균</th></tr></thead>
+                    <tbody>{card.map((l) => (
+                      <tr key={l.key} className={l.key === 'verdict_enter' ? 'hl' : ''}>
+                        <td>{l.name}</td>
+                        <td className="r num">{l.n}</td>
+                        <td className="r num">{pct(l.hitRate, 0)}</td>
+                        <td className="r num" style={{ color: tone(l.avgReturn) }}>{l.avgReturn == null ? '—' : `${l.avgReturn > 0 ? '+' : ''}${(l.avgReturn * 100).toFixed(2)}%`}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                )}
+                <p className="mlb-note">예측일 종가에 사서 10거래일 안에 +2ATR(목표)와 −1ATR(손절) 중 먼저 닿은 쪽으로 셉니다. 확정 {resolved}건, 3개월은 쌓여야 비교할 만합니다.</p>
+              </section>
+              <section aria-labelledby="mlb-log-h">
+                <h2 id="mlb-log-h">실행 로그</h2>
+                {day.run ? (
+                  <details className="mlb-log">
+                    <summary>{(STATUS[day.run.status] ?? [day.run.status])[0]}, 단계 {day.run.step}, 로그 {(day.run.log ?? []).length}줄</summary>
+                    <pre>{(day.run.log ?? []).join('\n')}</pre>
+                  </details>
+                ) : <p className="mlb-dim">실행 기록이 없습니다.</p>}
+              </section>
             </div>
-          )
-        })}
+          </>
+        )}
+        <p className="mlb-legal">투자 판단의 책임은 본인에게 있습니다. 가격 데이터는 Tiingo(개인 내부 사용 한정), 분석가는 가상 인물이며 실제 인물의 의견이 아닙니다.</p>
       </div>
-      <div className="mlx-lists">
-        {list('합의한 점', s.moderator.consensus ?? [])}
-        {list('쟁점', s.moderator.disputes ?? [])}
-        {list('지켜볼 변수', (s.moderator.watch ?? []).map((w) => w.variable))}
-      </div>
-      <small className="dim">
-        모델 {s.model}, 근거 없는 숫자 {s.numbersUnsupported}/{s.numbersTotal}, 잘못된 인용 {s.invalidCitations}건, {(s.elapsedMs / 1000).toFixed(1)}초
-      </small>
     </div>
   )
 }
 
 const CSS = `
-.mlx { --mlx-bg:#0A1124; --mlx-panel:#0F1A33; --mlx-line:#1C2A4D; --mlx-muted:#8592B5; --mlx-accent:#3B82F6;
-  min-height:100vh; background:radial-gradient(1200px 500px at 70% -10%, #13275A 0%, transparent 60%), var(--mlx-bg); color:#E8EDFA; }
-.mlx-shell { max-width:1480px; margin:0 auto; padding:0 24px; display:grid; grid-template-columns:216px minmax(0, 1fr); gap:22px; align-items:start; }
-.mlx-wrap { display:grid; gap:18px; min-width:0; }
-.mlx [id^="mlx-"] { scroll-margin-top:72px; }
+.mlb { --mlb-bg:#0D121C; --mlb-surf:#131A27; --mlb-surf2:#182131; --mlb-line:#222B3B; --mlb-text:#E7EBF3; --mlb-sub:#C3CAD7;
+  --mlb-muted:#8892A6; --mlb-faint:#5C6578;
+  min-height:100vh; background:var(--mlb-bg); color:var(--mlb-text); }
+.mlb-wrap { max-width:1180px; margin:0 auto; padding:0 32px; }
+.mlb .num { font-variant-numeric:tabular-nums; }
+.mlb .r { text-align:right; }
+.mlb-dim { color:var(--mlb-muted); }
+.mlb button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; }
+.mlb button:focus-visible { outline:2px solid #4A86F0; outline-offset:2px; border-radius:6px; }
 
-.mlx-side { position:sticky; top:68px; display:grid; gap:18px; padding:18px 12px; background:var(--mlx-panel); border:1px solid var(--mlx-line);
-  border-radius:16px; max-height:calc(100vh - 92px); overflow:auto; }
-.mlx-side-brand { display:grid; gap:2px; padding:0 8px; }
-.mlx-side-brand b { font-size:20px; font-weight:800; letter-spacing:-0.4px; }
-.mlx-side-brand small { font-size:11px; color:var(--mlx-muted); }
-.mlx-side-nav { display:grid; gap:4px; }
-.mlx-side-nav a { display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:10px; color:#C9D3EE; text-decoration:none;
-  font-size:14px; font-weight:600; white-space:nowrap; }
-.mlx-side-nav a span { width:16px; text-align:center; color:var(--mlx-accent); }
-.mlx-side-nav a em { margin-left:auto; font-style:normal; font-size:12px; color:var(--mlx-muted); font-variant-numeric:tabular-nums; }
-.mlx-side-nav a:hover { background:rgba(59,130,246,.08); }
-.mlx-side-nav a.on { background:var(--mlx-accent); color:#fff; }
-.mlx-side-nav a.on span, .mlx-side-nav a.on em { color:#fff; }
-.mlx-side-nav a:focus-visible, .mlx-side-dates button:focus-visible { outline:2px solid #7FB0FF; outline-offset:2px; }
-.mlx-side-dates { display:grid; gap:2px; border-top:1px solid var(--mlx-line); padding-top:14px; }
-.mlx-side-dates h3 { margin:0 8px 6px; font-size:12px; color:var(--mlx-muted); font-weight:600; }
-.mlx-side-dates p { margin:0 8px; font-size:12px; color:var(--mlx-muted); }
-.mlx-side-dates button { display:flex; justify-content:space-between; align-items:center; padding:7px 12px; border-radius:8px; border:none;
-  background:none; color:#C9D3EE; font:inherit; font-size:13px; cursor:pointer; font-variant-numeric:tabular-nums; }
-.mlx-side-dates button.on { background:#16254A; color:#fff; font-weight:700; }
-.mlx-side-dates i { width:7px; height:7px; border-radius:7px; }
-.mlx-side-select { display:none; }
-.mlx-side-select select { appearance:none; background:rgba(10,17,36,.7); color:#E8EDFA; border:1px solid var(--mlx-line); border-radius:999px;
-  padding:7px 12px; font-size:12px; font-weight:600; }
-.mlx-side-home { justify-self:start; margin-left:4px; }
-.mlx .num { font-variant-numeric: tabular-nums; }
-.mlx .dim { color:var(--mlx-muted); }
-.mlx-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+.mlb-top { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:16px 0 18px; border-bottom:1px solid var(--mlb-line); }
+.mlb-top > b { font-size:18px; font-weight:700; flex:none; }
+.mlb-dates { display:flex; gap:4px; overflow-x:auto; font-size:13px; }
+.mlb-dates button { display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px; color:var(--mlb-muted); white-space:nowrap; }
+.mlb-dates button:hover { color:var(--mlb-text); }
+.mlb-dates button.on { background:var(--mlb-surf2); color:var(--mlb-text); font-weight:600; }
+.mlb-dates i { width:6px; height:6px; border-radius:50%; }
 
-.mlx-hero { position:relative; overflow:hidden; border:1px solid var(--mlx-line); border-radius:20px; padding:28px 28px 22px;
-  background:linear-gradient(180deg, #0F1D40 0%, #0B1430 100%); }
-.mlx-candles { position:absolute; right:0; top:0; width:62%; height:150px; opacity:.55; pointer-events:none; }
-.mlx-hero-top { position:relative; display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; margin-bottom:22px; }
-.mlx-hero h1 { margin:0; font-size:32px; font-weight:800; letter-spacing:-0.8px; }
-.mlx-hero p { margin:6px 0 0; color:#AAB6D6; font-size:14px; max-width:56ch; line-height:1.6; }
-.mlx-hero-ctrl { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-.mlx-pill { display:inline-flex; align-items:center; gap:7px; padding:7px 12px; border-radius:999px; font-size:12px; font-weight:600;
-  background:rgba(10,17,36,.7); border:1px solid var(--mlx-line); }
-.mlx-select select { appearance:none; background:rgba(10,17,36,.7); color:#E8EDFA; border:1px solid var(--mlx-line); border-radius:999px;
-  padding:7px 14px; font-size:12px; font-weight:600; cursor:pointer; }
-.mlx-btn { font-size:12px; font-weight:700; padding:7px 14px; border-radius:999px; border:1px solid var(--mlx-accent);
-  background:var(--mlx-accent); color:#fff; cursor:pointer; }
-.mlx-btn.ghost { background:transparent; border-color:var(--mlx-line); color:#C9D3EE; }
-.mlx-btn:disabled { opacity:.6; cursor:wait; }
-.mlx button:focus-visible, .mlx select:focus-visible { outline:2px solid #7FB0FF; outline-offset:2px; }
+.mlb-lead { display:grid; grid-template-columns:1fr auto; gap:32px; align-items:end; padding:36px 0 28px; }
+.mlb-lead h1 { margin:0; font-size:34px; font-weight:700; letter-spacing:-0.02em; line-height:1.3; }
+.mlb-hot { color:var(--color-up); }
+.mlb-lead p { margin:10px 0 0; font-size:14px; color:var(--mlb-muted); max-width:620px; line-height:1.6; }
+.mlb-side { display:flex; flex-direction:column; align-items:flex-end; gap:6px; font-size:13px; color:var(--mlb-muted); text-align:right; }
+.mlb-side b { color:var(--mlb-text); font-weight:600; }
+.mlb-btn { font-size:13px; font-weight:600; padding:7px 14px; border-radius:8px; background:#2F6FE0 !important; color:#fff !important; }
+.mlb-btn.ghost { background:var(--mlb-surf2) !important; color:var(--mlb-text) !important; font-weight:500; }
+.mlb-btn:disabled { opacity:.6; cursor:wait; }
 
-.mlx-stats { position:relative; display:grid; grid-template-columns:repeat(4, 1fr); gap:14px; }
-.mlx-stat { display:grid; gap:4px; padding:16px 18px; border-radius:14px; background:rgba(9,16,34,.75); border:1px solid var(--mlx-line); min-width:0; }
-.mlx-stat span { font-size:13px; color:#AAB6D6; font-weight:600; }
-.mlx-stat strong { font-size:26px; font-weight:800; letter-spacing:-0.5px; font-variant-numeric:tabular-nums; }
-.mlx-stat em { font-style:normal; font-size:12px; color:var(--mlx-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.mlx-stat.accent { border-color:#2B4E9A; background:linear-gradient(180deg, rgba(59,130,246,.16), rgba(9,16,34,.75)); }
-.mlx-stat.accent strong { color:var(--color-up); }
+.mlb-split-wrap { margin-bottom:28px; }
+.mlb-split { display:flex; height:10px; border-radius:5px; overflow:hidden; gap:2px; margin-bottom:8px; }
+.mlb-split i { display:block; height:100%; min-width:2px; }
+.mlb-split-l { display:flex; justify-content:space-between; font-size:12px; color:var(--mlb-muted); }
+.mlb-split-l b { color:var(--mlb-text); font-weight:600; margin-right:4px; }
 
-.mlx-grid { display:grid; grid-template-columns:minmax(300px, 5fr) 8fr; gap:18px; align-items:start; }
-.mlx-col { display:grid; gap:18px; align-content:start; min-width:0; }
-.mlx-panel { background:var(--mlx-panel); border:1px solid var(--mlx-line); border-radius:16px; padding:18px 18px 14px; min-width:0; }
-.mlx-panel-head { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; flex-wrap:wrap; }
-.mlx-panel-head h2 { margin:0; font-size:16px; font-weight:700; display:flex; align-items:center; gap:8px; }
-.mlx-panel-head h2 span { color:var(--mlx-accent); }
-.mlx-panel-action { font-size:12px; color:var(--mlx-muted); }
+.mlb-tbl { border-top:1px solid var(--mlb-line); }
+.mlb-h, .mlb-tr { display:grid; grid-template-columns:20px 170px 92px minmax(0,1fr) 96px 52px 116px; align-items:center; gap:16px; padding:0 12px; }
+.mlb-h { font-size:12px; color:var(--mlb-muted); height:40px; border-bottom:1px solid var(--mlb-line); }
+.mlb-item { border-bottom:1px solid var(--mlb-line); }
+.mlb-tr { width:100%; min-height:58px; text-align:left; font-size:14px; }
+.mlb-tr:hover { background:rgba(255,255,255,.02); }
+.mlb-tr[aria-expanded="true"] { background:var(--mlb-surf); }
+.mlb-chev { width:14px; height:14px; color:var(--mlb-faint); transition:transform .15s; }
+.mlb-tr[aria-expanded="true"] .mlb-chev { transform:rotate(90deg); }
+.mlb-tk { min-width:0; }
+.mlb-tk b { display:block; font-size:15px; font-weight:700; }
+.mlb-tk small { display:block; font-size:12px; color:var(--mlb-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.mlb-vd { display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:600; }
+.mlb-vd i { width:8px; height:8px; border-radius:2px; }
+.mlb-why { font-size:13px; color:var(--mlb-sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.mlb-pr { text-align:right; } .mlb-pr b { font-weight:600; } .mlb-pr small { display:block; font-size:12px; color:var(--mlb-muted); }
+.mlb-sc { text-align:right; font-weight:600; }
+.mlb-votes { display:flex; justify-content:flex-end; gap:4px; }
+.mlb-votes i { width:22px; height:22px; border-radius:5px; display:grid; place-items:center; font-size:11px; font-style:normal; font-weight:600;
+  background:#1D2535; color:var(--mlb-muted); }
+.mlb-votes i.buy { background:rgba(242,84,91,.16); color:var(--color-up); }
+.mlb-votes i.sell { background:rgba(74,134,240,.16); color:var(--color-down); }
 
-.mlx-table { width:100%; border-collapse:collapse; }
-.mlx-table th { text-align:left; font-size:12px; font-weight:600; color:var(--mlx-muted); padding:6px 8px; border-bottom:1px solid var(--mlx-line); white-space:nowrap; }
-.mlx-table td { font-size:13px; padding:9px 8px; border-bottom:1px solid rgba(28,42,77,.6); white-space:nowrap; }
-.mlx-table .r { text-align:right; }
-.mlx-table td small { margin-left:6px; font-size:11px; color:var(--mlx-muted); }
-.mlx-scroll { overflow-x:auto; }
-.mlx-none { color:var(--mlx-muted); font-size:13px; padding:14px 4px; white-space:normal; }
-.mlx-foot { margin:10px 2px 0; font-size:11px; color:var(--mlx-muted); line-height:1.6; }
+.mlb-ex { display:grid; grid-template-columns:1.15fr 1fr; gap:40px; background:var(--mlb-surf); padding:4px 12px 28px 48px; }
+.mlb-ex h4 { margin:18px 0 8px; font-size:12px; color:var(--mlb-muted); font-weight:500; }
+.mlb-ex > div > p { margin:0; font-size:14px; line-height:1.65; color:var(--mlb-sub); max-width:62ch; }
+.mlb-an { list-style:none; margin:0; padding:0; display:grid; gap:12px; }
+.mlb-an li { display:grid; grid-template-columns:104px 40px 1fr; column-gap:12px; font-size:13px; color:var(--mlb-sub); align-items:baseline; }
+.mlb-an li .who { color:var(--mlb-sub); }
+.mlb-an li b { font-weight:600; }
+.mlb-an li > span:last-of-type { font-size:12px; }
+.mlb-an li p { grid-column:1 / -1; margin:4px 0 0; font-size:13px; line-height:1.6; color:var(--mlb-muted); }
+.mlb-bul { margin:0; padding-left:18px; font-size:13px; line-height:1.6; color:var(--mlb-sub); }
+.mlb-chart { width:100%; height:120px; display:block; }
+.mlb-ex small { font-size:12px; }
+.mlb-levels { display:grid; grid-template-columns:repeat(3,1fr); gap:1px; background:var(--mlb-line); border-radius:10px; overflow:hidden; margin-top:14px; }
+.mlb-levels div { background:var(--mlb-surf2); padding:10px 12px; font-size:12px; color:var(--mlb-muted); }
+.mlb-levels b { display:block; margin-top:2px; font-size:15px; color:var(--mlb-text); font-weight:600; }
+.mlb-note { margin:12px 0 0; font-size:12px; color:var(--mlb-faint); line-height:1.55; }
 
-.mlx-news { list-style:none; margin:0; padding:0; }
-.mlx-news > li { border-bottom:1px solid rgba(28,42,77,.6); }
-.mlx-news > li:last-child { border-bottom:none; }
-.mlx-news-row { width:100%; display:grid; grid-template-columns:96px 1fr auto; gap:14px; align-items:center; padding:10px 4px;
-  background:none; border:none; color:inherit; text-align:left; cursor:pointer; border-radius:10px; font:inherit; }
-.mlx-news-row:hover { background:rgba(59,130,246,.06); }
-.mlx-tile { display:grid; justify-items:center; gap:2px; padding:8px 4px; border-radius:10px;
-  background:linear-gradient(160deg, #18294F, #0D1733); border:1px solid var(--mlx-line); }
-.mlx-tile b { font-size:14px; letter-spacing:-0.2px; }
-.mlx-news-body { display:grid; gap:3px; min-width:0; }
-.mlx-news-title { font-size:14px; font-weight:700; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-.mlx-news-text { font-size:12.5px; color:#AAB6D6; line-height:1.5; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-.mlx-news-meta { display:grid; justify-items:end; gap:2px; }
-.mlx-news-meta strong { font-size:18px; font-variant-numeric:tabular-nums; }
-.mlx-news-meta small { font-size:11px; color:var(--mlx-muted); white-space:nowrap; }
-.mlx-chip { font-size:11px; font-weight:700; padding:1px 8px; border-radius:999px; border:1px solid; }
+.mlb-rest { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:16px 12px; font-size:13px; color:var(--mlb-muted); border-bottom:1px solid var(--mlb-line); }
+.mlb-none { padding:20px 12px; color:var(--mlb-muted); font-size:13px; }
 
-.mlx-detail { padding:4px 4px 14px; display:grid; gap:12px; }
-.mlx-analysts { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px; }
-.mlx-analyst { background:#0B1430; border:1px solid var(--mlx-line); border-radius:12px; padding:10px 12px; }
-.mlx-analyst b { font-size:13px; } .mlx-analyst small { display:block; font-size:11.5px; color:var(--mlx-muted); margin:2px 0 6px; }
-.mlx-analyst p { margin:0 0 6px; font-size:12.5px; line-height:1.55; }
-.mlx-lists { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px; }
-.mlx-lists h3 { margin:0 0 4px; font-size:12px; color:#C9D3EE; }
-.mlx-lists ul { margin:0; padding-left:18px; font-size:12.5px; line-height:1.55; }
+.mlb-all { padding:20px 0 8px; }
+.mlb-tabs { display:flex; gap:4px; margin-bottom:12px; }
+.mlb-tabs button { padding:6px 12px; border-radius:999px; font-size:13px; color:var(--mlb-muted); }
+.mlb-tabs button.on { background:var(--mlb-surf2); color:var(--mlb-text); font-weight:600; }
+.mlb-scroll { overflow:auto; max-height:520px; border:1px solid var(--mlb-line); border-radius:10px; }
+.mlb table { width:100%; border-collapse:collapse; }
+.mlb th { position:sticky; top:0; background:var(--mlb-surf); text-align:left; font-size:12px; font-weight:500; color:var(--mlb-muted);
+  padding:8px 12px; border-bottom:1px solid var(--mlb-line); white-space:nowrap; }
+.mlb td { font-size:13px; padding:8px 12px; border-bottom:1px solid var(--mlb-line); white-space:nowrap; }
+.mlb td small { font-size:11px; color:var(--mlb-muted); }
+.mlb th.r, .mlb td.r { text-align:right; }
 
-.mlx-rows { list-style:none; margin:0; padding:0; }
-.mlx-rows li { display:grid; grid-template-columns:1fr 44px 64px 66px; gap:8px; align-items:center; padding:10px 6px; font-size:13px;
-  border-bottom:1px solid rgba(28,42,77,.6); }
-.mlx-rows li.head { font-size:12px; color:var(--mlx-muted); font-weight:600; padding:6px; border-bottom-color:var(--mlx-line); }
-.mlx-rows li span:not(:first-child) { text-align:right; }
-.mlx-rows li.hl { background:rgba(59,130,246,.08); border-radius:8px; font-weight:700; }
+.mlb-foot { display:grid; grid-template-columns:1fr 1fr; gap:48px; margin-top:48px; }
+.mlb-foot h2 { margin:0 0 12px; font-size:15px; font-weight:600; }
+.mlb-foot > section > p { margin:0; font-size:13px; line-height:1.6; }
+.mlb-score th { background:transparent; position:static; padding:6px 0; }
+.mlb-score td { padding:9px 0; }
+.mlb-score tr.hl td { color:var(--mlb-text); font-weight:600; }
+.mlb-log summary { cursor:pointer; font-size:13px; color:var(--mlb-sub); padding:9px 0; border-bottom:1px solid var(--mlb-line); }
+.mlb-log pre { margin:8px 0 0; font-size:11px; white-space:pre-wrap; color:var(--mlb-muted); background:var(--mlb-surf); border-radius:10px; padding:12px; max-height:360px; overflow:auto; }
+.mlb-empty { margin:40px 0; padding:40px 20px; text-align:center; color:var(--mlb-muted); border:1px dashed var(--mlb-line); border-radius:14px; }
+.mlb-legal { margin:48px 0 0; font-size:12px; color:var(--mlb-faint); }
 
-.mlx-tabs { display:flex; gap:6px; }
-.mlx-tabs button { font-size:12px; font-weight:600; padding:6px 12px; border-radius:8px; border:1px solid var(--mlx-line);
-  background:transparent; color:#AAB6D6; cursor:pointer; }
-.mlx-tabs button.on { background:var(--mlx-accent); border-color:var(--mlx-accent); color:#fff; }
-
-.mlx-empty { padding:40px 20px; text-align:center; color:var(--mlx-muted); border:1px dashed var(--mlx-line); border-radius:16px; }
-.mlx-log summary { cursor:pointer; font-size:12px; color:var(--mlx-muted); }
-.mlx-log pre { font-size:11px; white-space:pre-wrap; color:var(--mlx-muted); background:var(--mlx-panel); border:1px solid var(--mlx-line);
-  border-radius:12px; padding:12px; margin:8px 0 0; }
-.mlx-legal { margin:0; font-size:11px; color:#5F6B8F; }
-
-@media (max-width: 1180px) {
-  .mlx-grid { grid-template-columns:1fr; }
-  .mlx-col { display:contents; }
-  .mlx-grid .a { order:1; } .mlx-grid .b { order:2; } .mlx-grid .d { order:3; } .mlx-grid .c { order:4; }
+@media (max-width: 1060px) {
+  .mlb-h, .mlb-tr { grid-template-columns:20px 140px 88px minmax(0,1fr) 88px 116px; }
+  .mlb-h span:nth-child(6), .mlb-tr .mlb-sc { display:none; }
 }
-@media (max-width: 1000px) {
-  .mlx-shell { grid-template-columns:1fr; gap:14px; }
-  .mlx-side { top:48px; z-index:5; display:flex; align-items:center; gap:8px; padding:8px; border-radius:12px; max-height:none;
-    overflow-x:auto; background:rgba(15,26,51,.95); backdrop-filter:blur(6px); }
-  .mlx-side-brand, .mlx-side-dates, .mlx-side-home { display:none; }
-  .mlx-side-nav { display:flex; gap:4px; }
-  .mlx-side-nav a { padding:7px 10px; font-size:13px; }
-  .mlx-side-select { display:block; flex:none; }
-  .mlx [id^="mlx-"] { scroll-margin-top:110px; }
-  .mlx-stats { grid-template-columns:repeat(2, 1fr); }
-  .mlx-candles { width:100%; opacity:.3; }
+@media (max-width: 820px) {
+  .mlb-wrap { padding:0 16px; }
+  .mlb-lead { grid-template-columns:1fr; gap:16px; padding:24px 0 20px; }
+  .mlb-lead h1 { font-size:26px; }
+  .mlb-side { align-items:flex-start; text-align:left; }
+  .mlb-h { display:none; }
+  .mlb-tr { grid-template-columns:16px minmax(0,1fr) auto; row-gap:4px; padding:12px; }
+  .mlb-tr .mlb-vd { grid-column:3; grid-row:1; }
+  .mlb-tr .mlb-why { grid-column:2 / -1; white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  .mlb-tr .mlb-pr, .mlb-tr .mlb-sc, .mlb-tr .mlb-votes { display:none; }
+  .mlb-ex { grid-template-columns:1fr; gap:0; padding:4px 16px 24px; }
+  .mlb-foot { grid-template-columns:1fr; gap:32px; }
+  .mlb-rest { flex-direction:column; align-items:flex-start; }
 }
-@media (max-width: 560px) {
-  .mlx-shell { padding:0 12px; }
-  .mlx-hero { padding:20px 16px 16px; }
-  .mlx-hero h1 { font-size:26px; }
-  .mlx-news-row { grid-template-columns:76px 1fr auto; gap:10px; }
-  .mlx-tabs button { padding:6px 8px; }
-}
+@media (prefers-reduced-motion: reduce) { .mlb-chev { transition:none; } }
 `
 
 export default function Page() {
