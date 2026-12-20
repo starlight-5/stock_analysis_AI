@@ -140,6 +140,8 @@ function MlDaily() {
   const [runs, setRuns] = useState<Run[]>([])
   const [card, setCard] = useState<Line[]>([])
   const [resolved, setResolved] = useState(0)
+  // 날짜 목록 상태: 받기 전에는 '기록 없음' 문구를 띄우지 않는다
+  const [listState, setListState] = useState<'loading' | 'ok' | 'error'>('loading')
   const [day, setDay] = useState<Day | null>(null)
   const [open, setOpen] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('top')
@@ -150,9 +152,12 @@ function MlDaily() {
   const lockUntil = useRef(0) // 메뉴를 누른 직후 부드러운 스크롤 동안은 누른 항목을 유지
   const date = params.get('date') ?? runs[0]?.date ?? null
 
-  const loadList = () => fetch('/api/admin/ml/daily').then((r) => r.json()).then((j) => {
-    setRuns(j.runs ?? []); setCard(j.scorecard ?? []); setResolved(j.resolved ?? 0)
-  })
+  const loadList = () => fetch('/api/admin/ml/daily').then((r) => {
+    if (!r.ok) throw new Error(String(r.status))
+    return r.json()
+  }).then((j) => {
+    setRuns(j.runs ?? []); setCard(j.scorecard ?? []); setResolved(j.resolved ?? 0); setListState('ok')
+  }).catch(() => setListState('error'))
   useEffect(() => { void loadList() }, [])
   useEffect(() => {
     if (!date) return
@@ -235,7 +240,8 @@ function MlDaily() {
           </nav>
           <div className="mlx-side-dates">
             <h3>실행 날짜</h3>
-            {runs.length === 0 && <p>아직 실행 기록이 없습니다.</p>}
+            {listState === 'loading' && <p>불러오는 중</p>}
+            {listState === 'ok' && runs.length === 0 && <p>아직 실행 기록이 없습니다.</p>}
             {runs.map((r) => (
               <button key={r.date} className={r.date === date ? 'on' : ''} onClick={() => router.push(`/admin/ml?date=${r.date}`)}>
                 <span>{r.date}</span>
@@ -294,7 +300,9 @@ function MlDaily() {
           </div>
         </section>
 
-        {!date && <div className="mlx-empty">첫 실행을 기다리는 중입니다. 평일 미국 장 마감 뒤(KST 07:10부터) 자동으로 시작됩니다.</div>}
+        {!date && listState === 'loading' && <div className="mlx-empty">실행 기록을 불러오는 중입니다.</div>}
+        {!date && listState === 'error' && <div className="mlx-empty">실행 기록을 불러오지 못했습니다. 새로고침해 보세요.</div>}
+        {!date && listState === 'ok' && <div className="mlx-empty">첫 실행을 기다리는 중입니다. 평일 미국 장 마감 뒤(KST 07:10부터) 자동으로 시작됩니다.</div>}
         {date && !day && <div className="mlx-empty">{date} 기록을 불러오는 중입니다.</div>}
 
         {day && (
