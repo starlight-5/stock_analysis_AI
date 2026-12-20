@@ -68,7 +68,7 @@ function LoginContent() {
   return (
     <div style={{
       minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
-      background: 'radial-gradient(1200px 600px at 50% -10%, rgba(59,130,246,0.18), transparent 60%), var(--color-background-tertiary)',
+      background: 'var(--color-background-tertiary)',
       padding: 20,
     }}>
       <div style={{ width: '100%', maxWidth: 420 }}>
@@ -77,19 +77,19 @@ function LoginContent() {
           <div style={{
             width: 52, height: 52, margin: '0 auto 12px', borderRadius: 16,
             display: 'grid', placeItems: 'center',
-            background: 'var(--color-accent-primary)', boxShadow: '0 8px 24px rgba(59,130,246,0.35)',
+            background: 'var(--color-accent-primary)',
           }}>
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d="M3 17l5-5 4 4 8-8" /><path d="M14 8h6v6" />
             </svg>
           </div>
-          <div style={{ fontSize: 22, fontWeight: 800, letterSpacing: '-0.4px' }}>주식 분석</div>
-          <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', marginTop: 4 }}>AI 매매 전략 · 섹터 추천 · 포지션 추적</div>
+          <div style={{ fontSize: 26, fontWeight: 700, letterSpacing: '-0.015em' }}>주식 분석</div>
+          <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', marginTop: 4 }}>종목을 고르면 진입가·손절선·목표가를 정하고, 등록한 뒤에는 시세로 따라갑니다.</div>
         </div>
 
         {/* 로그인 카드 */}
         <div style={{
-          background: 'var(--color-background-primary)', border: '1px solid var(--color-border-tertiary)',
+          background: 'var(--color-background-primary)', border: '1px solid var(--color-border-secondary)',
           borderRadius: 'var(--radius-card)', padding: '28px 24px',
         }}>
           <h1 style={{ margin: '0 0 6px', fontSize: 18, fontWeight: 700 }}>로그인</h1>
@@ -172,7 +172,7 @@ function LoginContent() {
         {/* 이용 순서 */}
         <div style={{
           marginTop: 14, padding: '16px 18px',
-          background: 'var(--color-background-primary)', border: '1px solid var(--color-border-tertiary)',
+          background: 'var(--color-background-primary)', border: '1px solid var(--color-border-secondary)',
           borderRadius: 'var(--radius-card)', display: 'flex', flexDirection: 'column', gap: 12,
         }}>
           {STEPS.map(s => (

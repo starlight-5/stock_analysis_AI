@@ -13,7 +13,7 @@ const SECTOR_ACCENT = ['#3B6EFF', '#1DB87A', '#F5A623'] as const
 function TrendingsSkeleton() {
   return (
     <div style={{
-      width: 'calc(100% - 48px)', maxWidth: 1392, margin: '16px auto 0',
+      width: '100%', margin: 0,
       background: 'var(--color-background-primary)',
       border: '1px solid var(--color-border-tertiary)',
       borderRadius: 'var(--radius-card)',
@@ -52,7 +52,7 @@ const TrendingSectorsSection = memo(function TrendingSectorsSection({
 
   return (
     <div style={{
-      width: 'calc(100% - 48px)', maxWidth: 1392, margin: '16px auto 0',
+      width: '100%', margin: 0,
       background: 'var(--color-background-primary)',
       border: '1px solid var(--color-border-tertiary)',
       borderRadius: 'var(--radius-card)',

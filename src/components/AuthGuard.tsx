@@ -23,8 +23,8 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: '#0f0f0f',
-        color: '#666',
+        background: 'var(--color-background-tertiary)',
+        color: 'var(--color-text-secondary)',
         fontSize: 14,
       }}>
         로딩 중...
