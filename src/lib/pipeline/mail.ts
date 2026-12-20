@@ -1,6 +1,7 @@
 /** 아침 메일 (Resend). 받는 사람은 관리자 한 명뿐이다 (Tiingo 개인 내부 사용). */
 import { MODEL_TRACK } from '@/lib/agents/factBrief'
 import type { ScoreLine } from './scorecard'
+import { FORWARD_TEST, judge } from './forwardTest'
 
 export interface MailCandidate {
   ticker: string; source: string; pUp: number; score: number | null
@@ -40,8 +41,11 @@ export function mailHtml(d: MailData): string {
     <td style="${td}">${scoreText(c.score)}</td>
     <td style="${td}">${pct(c.hallucinationRate)}</td>
     <td style="${td}">${esc(c.summary ?? '')}</td></tr>`).join('')
-  const sc = d.scorecard.map((s) => `<tr><td style="${td}">${esc(s.name)}</td><td style="${td}">${s.n}</td>
-    <td style="${td}">${pct(s.hitRate)}</td><td style="${td}">${signedPct(s.avgReturn)}</td></tr>`).join('')
+  const spy = d.scorecard.find((s) => s.key === 'spy')
+  const pp = (x: number | null) => (ok(x) ? plus(x) + (x * 100).toFixed(1) + '%p' : '—')
+  const sc = d.scorecard.map((s) => `<tr><td style="${td}">${esc(s.name)}</td><td style="${td}">${s.n} (${s.days}일)</td>
+    <td style="${td}">${pct(s.hitRate)}</td><td style="${td}">${s.key === 'all' ? '—' : pp(s.excessHit)}</td>
+    <td style="${td}">${signedPct(s.netReturn)}</td><td style="${td}">${judge(s, spy) ?? ''}</td></tr>`).join('')
   const holdList = d.holds.map((h) => esc(h.ticker) + ' — ' + esc(h.reason)).join('; ')
   const holds = d.holds.length ? `<p style="font-size:13px"><b>판단 보류</b> (모델 입력이 학습 범위 밖): ${holdList}</p>` : ''
   const enterList = (d.enters ?? []).map((e) => `<li><b>${esc(e.ticker)}</b> — ${e.reasons.map(esc).join(' · ')}</li>`).join('')
@@ -59,8 +63,8 @@ export function mailHtml(d: MailData): string {
   <th style="${th}">토론 점수</th><th style="${th}">환각률</th><th style="${th}">사회자 요약</th></tr>${rows}</table>
   ${enters}
   ${holds}
-  <h3 style="font-size:15px;margin-top:20px">성적표 (결과 확정분 누적)</h3>
-  <table style="border-collapse:collapse"><tr><th style="${th}">비교 대상</th><th style="${th}">건수</th><th style="${th}">목표가 먼저</th><th style="${th}">평균 수익률</th></tr>${sc}</table>
+  <h3 style="font-size:15px;margin-top:20px">포워드 테스트 성적표 (${FORWARD_TEST.start} 시작, ${FORWARD_TEST.decideOn} 판정)</h3>
+  <table style="border-collapse:collapse"><tr><th style="${th}">비교 대상</th><th style="${th}">건수 (일수)</th><th style="${th}">목표가 먼저</th><th style="${th}">같은 날 전체 대비</th><th style="${th}">평균 (비용 후)</th><th style="${th}">판정</th></tr>${sc}</table>
   ${notes}${link}</div>`
 }
 

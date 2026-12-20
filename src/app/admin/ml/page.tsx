@@ -12,9 +12,11 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import AdminGuard from '@/components/AdminGuard'
 import { HEADER_H, BOTTOM_NAV_H } from '@/components/ui'
 import { VERDICT_LABEL, type Verdict } from '@/lib/pipeline/verdict'
+import { MIN_DAYS, COST, type ScoreLine } from '@/lib/pipeline/scorecard'
+import { FORWARD_TEST, judge } from '@/lib/pipeline/forwardTest'
 
 type Run = { date: string; status: string; step: string; startedAt: string; finishedAt: string | null; mailSentAt: string | null }
-type Line = { key: string; name: string; n: number; hitRate: number | null; avgReturn: number | null }
+type Line = ScoreLine
 type Pred = {
   ticker: string; pUp: number; pFlat: number; pDown: number; hold: boolean; holdReason: string | null; adxRule: boolean
   verdict?: string | null; verdictReasons?: string[] | null
@@ -354,26 +356,42 @@ function MlDaily() {
             )}
 
             {/* ── 성적표 · 로그 ── */}
-            <div className="mlb-foot">
-              <section aria-labelledby="mlb-score-h">
-                <h2 id="mlb-score-h">누적 성적표</h2>
-                {resolved === 0 ? (
-                  <p className="mlb-dim">아직 결과가 나온 예측이 없습니다. 각 예측은 10거래일이 지나면 목표가와 손절선 중 어디에 먼저 닿았는지로 채점됩니다.</p>
-                ) : (
+            <section className="mlb-fwd" aria-labelledby="mlb-score-h">
+              <div className="mlb-fwd-h">
+                <h2 id="mlb-score-h">포워드 테스트 성적표</h2>
+                <span>{FORWARD_TEST.start} 시작, {FORWARD_TEST.decideOn} 판정 예정. 거래일 {Math.max(0, ...card.map((l) => l.days))}일 / {MIN_DAYS}일 쌓임</span>
+              </div>
+              {resolved === 0 ? (
+                <p className="mlb-dim">아직 결과가 나온 예측이 없습니다. 각 예측은 10거래일이 지나면 목표가와 손절선 중 어디에 먼저 닿았는지로 채점됩니다. 첫 결과는 시작일로부터 10거래일 뒤에 나옵니다.</p>
+              ) : (
+                <div className="mlb-scroll" style={{ maxHeight: 'none' }}>
                   <table className="mlb-score">
-                    <thead><tr><th>비교 대상</th><th className="r">건수</th><th className="r">목표 먼저</th><th className="r">평균</th></tr></thead>
+                    <thead><tr>
+                      <th>비교 대상</th><th className="r">건수 (일수)</th><th className="r">목표 먼저</th><th className="r">95% 구간</th>
+                      <th className="r">같은 날 전체 대비</th><th className="r">평균 (비용 후)</th><th className="r">판정</th>
+                    </tr></thead>
                     <tbody>{card.map((l) => (
-                      <tr key={l.key} className={l.key === 'verdict_enter' ? 'hl' : ''}>
+                      <tr key={l.key} className={l.key === 'verdict_enter' ? 'hl' : l.key === 'all' ? 'base' : ''}>
                         <td>{l.name}</td>
-                        <td className="r num">{l.n}</td>
+                        <td className="r num">{l.n} <small>({l.days}일)</small></td>
                         <td className="r num">{pct(l.hitRate, 0)}</td>
-                        <td className="r num" style={{ color: tone(l.avgReturn) }}>{l.avgReturn == null ? '—' : `${l.avgReturn > 0 ? '+' : ''}${(l.avgReturn * 100).toFixed(2)}%`}</td>
+                        <td className="r num"><small>{l.ci ? `${pct(l.ci[0], 0)}~${pct(l.ci[1], 0)}` : '—'}</small></td>
+                        <td className="r num" style={{ color: tone(l.key === 'all' ? null : l.excessHit) }}>{l.key === 'all' || l.excessHit == null ? '—' : `${l.excessHit > 0 ? '+' : ''}${(l.excessHit * 100).toFixed(1)}%p`}</td>
+                        <td className="r num" style={{ color: tone(l.netReturn) }}>{l.netReturn == null ? '—' : `${l.netReturn > 0 ? '+' : ''}${(l.netReturn * 100).toFixed(2)}%`}</td>
+                        <td className="r"><small>{judge(l, card.find((x) => x.key === 'spy')) ?? ''}</small></td>
                       </tr>
                     ))}</tbody>
                   </table>
-                )}
-                <p className="mlb-note">예측일 종가에 사서 10거래일 안에 +2ATR(목표)와 −1ATR(손절) 중 먼저 닿은 쪽으로 셉니다. 확정 {resolved}건, 3개월은 쌓여야 비교할 만합니다.</p>
-              </section>
+                </div>
+              )}
+              <p className="mlb-note">
+                예측일 종가에 사서 10거래일 안에 +2ATR(목표)와 −1ATR(손절) 중 먼저 닿은 쪽으로 셉니다. &lsquo;같은 날 전체 대비&rsquo;는 같은 날 113종목 평균의 목표 먼저 비율을 뺀 값이라 시장 분위기를 걷어 냅니다.
+                평균은 왕복 비용 {(COST * 100).toFixed(1)}%를 뺀 값입니다. 백테스트(2019~2026)에서 딥러닝 매수 신호의 목표 먼저 비율은 36.1%, 매일 전부 매수는 31.3%였습니다.
+                {' '}판정 기준: {FORWARD_TEST.rule}
+              </p>
+            </section>
+
+            <div className="mlb-foot">
               <section aria-labelledby="mlb-log-h">
                 <h2 id="mlb-log-h">실행 로그</h2>
                 {day.run ? (
@@ -483,7 +501,13 @@ const CSS = `
 .mlb td small { font-size:11px; color:var(--mlb-muted); }
 .mlb th.r, .mlb td.r { text-align:right; }
 
-.mlb-foot { display:grid; grid-template-columns:1fr 1fr; gap:48px; margin-top:48px; }
+.mlb-fwd { margin-top:48px; }
+.mlb-fwd-h { display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+.mlb-fwd-h h2 { margin:0; font-size:15px; font-weight:600; }
+.mlb-fwd-h span { font-size:13px; color:var(--mlb-muted); }
+.mlb-fwd .mlb-score th, .mlb-fwd .mlb-score td { padding:8px 12px; }
+.mlb-score tr.base td { color:var(--mlb-muted); }
+.mlb-foot { display:grid; grid-template-columns:1fr; gap:48px; margin-top:36px; }
 .mlb-foot h2 { margin:0 0 12px; font-size:15px; font-weight:600; }
 .mlb-foot > section > p { margin:0; font-size:13px; line-height:1.6; }
 .mlb-score th { background:transparent; position:static; padding:6px 0; }

@@ -1,12 +1,22 @@
 /**
- * 성적표: 결과가 확정된 예측(10거래일 경과)을 비교 대상별로 모은다. 6단계 포워드 테스트의 기본 표.
+ * 성적표 = 6단계 포워드 테스트의 기본 표. 결과가 확정된 예측(10거래일 경과)을 비교 대상별로 모은다.
  *
- *  1. 딥러닝 상위   — 그날 후보 중 dl_top 4종목
- *  2. 에이전트 매수 — 토론 점수 > 0 인 후보 (딥러닝 상위·무작위 모두)
- *  3. 둘 다 동의    — dl_top 이면서 토론 점수 > 0
- *  4. ADX 규칙      — ADX > 25 이고 +DI > −DI (전체 113종목 중)
- *  5. 전체 종목     — 113종목 전부 (기준선)
- *  6. 진입 판단     — 그날 '지금 진입' 판정 종목 (verdict.ts, 실시간 가격 조정 전 판단)
+ * 비교 대상 (판단 기준은 docs/DECISIONS.md '6단계 포워드 테스트'에 미리 적어 둔다)
+ *  - 딥러닝 상위 4          : 그날 후보 중 dl_top
+ *  - 에이전트 매수           : 토론 점수 > 0 인 후보 (딥러닝 상위·무작위 모두)
+ *  - 둘 다 동의              : dl_top 이면서 토론 점수 > 0
+ *  - 무작위 4                : 그날 무작위로 뽑은 후보 (에이전트 효과를 재는 기준)
+ *  - 무작위 중 에이전트 매수 : 무작위 후보 중 토론 점수 > 0 (딥러닝 도움 없이 에이전트만)
+ *  - ADX 추세 규칙           : ADX > 25 이고 +DI > −DI
+ *  - 진입 판단 '지금 진입'   : verdict.ts 판정 (실시간 가격 조정 전)
+ *  - SPY                     : SPY 한 종목을 같은 규칙으로 (시장 보유 대용)
+ *  - 전체 종목 (기준선)      : 113종목 전부 = 매일 전부 매수
+ *
+ * 숫자
+ *  - hitRate     : 목표가(+2ATR)에 먼저 닿은 비율, ci = 윌슨 95% 구간
+ *  - avgReturn   : 평균 청산 수익률 (비용 전), netReturn = 왕복 비용 20bp 를 뺀 값
+ *  - excessHit / excessReturn : 같은 날 전체 종목 평균을 뺀 값의 평균 (그날 시장 분위기를 걷어 낸다)
+ *  - days        : 표본이 나온 거래일 수
  */
 export interface ScoreRow {
   date: string; ticker: string
@@ -17,25 +27,67 @@ export interface ScoreRow {
   verdict?: string | null    // enter | wait | avoid (판단 전 기록은 null)
 }
 
-export interface ScoreLine { key: string; name: string; n: number; hitRate: number | null; avgReturn: number | null }
+export interface ScoreLine {
+  key: string; name: string; n: number; days: number
+  hitRate: number | null; ci: [number, number] | null
+  avgReturn: number | null; netReturn: number | null
+  excessHit: number | null; excessReturn: number | null
+}
+
+/** 왕복 비용 (ml/SPEC.md 백테스트와 같다) */
+export const COST = 0.002
+/** 판단에 필요한 최소 표본 — 거래일 60일(약 3개월) */
+export const MIN_DAYS = 60
 
 export const GROUPS: { key: string; name: string; test: (r: ScoreRow) => boolean }[] = [
+  { key: 'verdict_enter', name: "진입 판단 '지금 진입'", test: (r) => r.verdict === 'enter' },
   { key: 'dl_top', name: '딥러닝 상위 4', test: (r) => r.source === 'dl_top' },
   { key: 'agent_buy', name: '에이전트 매수 (점수 > 0)', test: (r) => r.score !== null && r.score > 0 },
   { key: 'both', name: '둘 다 동의', test: (r) => r.source === 'dl_top' && r.score !== null && r.score > 0 },
+  { key: 'random', name: '무작위 4', test: (r) => r.source === 'random' },
+  { key: 'random_agent', name: '무작위 중 에이전트 매수', test: (r) => r.source === 'random' && r.score !== null && r.score > 0 },
   { key: 'adx', name: 'ADX 추세 규칙', test: (r) => r.adxRule },
+  { key: 'spy', name: 'SPY (같은 규칙)', test: (r) => r.ticker === 'SPY' },
   { key: 'all', name: '전체 종목 (기준선)', test: () => true },
-  { key: 'verdict_enter', name: "진입 판단 '지금 진입'", test: (r) => r.verdict === 'enter' },
 ]
 
+/** 윌슨 95% 구간 */
+export function wilson(k: number, n: number, z = 1.96): [number, number] | null {
+  if (!n) return null
+  const p = k / n
+  const d = 1 + (z * z) / n
+  const c = p + (z * z) / (2 * n)
+  const h = z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))
+  return [Math.max(0, (c - h) / d), Math.min(1, (c + h) / d)]
+}
+
+const mean = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null)
+
 export function scorecard(rows: ScoreRow[]): ScoreLine[] {
+  // 날짜별 전체 종목 평균 (같은 날 기준선)
+  const base = new Map<string, { hit: number; ret: number }>()
+  const byDate = new Map<string, ScoreRow[]>()
+  for (const r of rows) (byDate.get(r.date) ?? byDate.set(r.date, []).get(r.date)!).push(r)
+  for (const [d, rs] of byDate) {
+    base.set(d, { hit: rs.filter((r) => r.label === 1).length / rs.length, ret: mean(rs.map((r) => r.exitReturn))! })
+  }
   return GROUPS.map(({ key, name, test }) => {
     const g = rows.filter(test)
     const n = g.length
+    const k = g.filter((r) => r.label === 1).length
+    const avg = mean(g.map((r) => r.exitReturn))
     return {
       key, name, n,
-      hitRate: n ? g.filter((r) => r.label === 1).length / n : null,
-      avgReturn: n ? g.reduce((s, r) => s + r.exitReturn, 0) / n : null,
+      days: new Set(g.map((r) => r.date)).size,
+      hitRate: n ? k / n : null,
+      ci: wilson(k, n),
+      avgReturn: avg,
+      netReturn: avg === null ? null : avg - COST,
+      excessHit: mean(g.map((r) => (r.label === 1 ? 1 : 0) - base.get(r.date)!.hit)),
+      excessReturn: mean(g.map((r) => r.exitReturn - base.get(r.date)!.ret)),
     }
   })
 }
+
+/** 판단 가능 여부: 거래일 MIN_DAYS 이상 쌓였는가 */
+export const enoughDays = (l: Pick<ScoreLine, 'days'>) => l.days >= MIN_DAYS
