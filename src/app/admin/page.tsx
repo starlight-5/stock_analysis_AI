@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import { useRouter } from 'next/navigation'
-import { PageShell, Card, Stat, SegTabs } from '@/components/ui'
+import { PageShell, SegTabs } from '@/components/ui'
 
 type AccessRequest = {
   id:          string
@@ -24,7 +24,6 @@ type UserRow = {
   createdAt: string
 }
 
-type Section = 'requests' | 'users'
 type ReviewFilter = 'all' | 'approved' | 'rejected'
 
 const STATUS_LABEL: Record<string, string> = {
@@ -78,7 +77,6 @@ export default function AdminPage() {
   const [users,    setUsers]    = useState<UserRow[]>([])
   const [loading,  setLoading]  = useState(true)
   const [error,    setError]    = useState<string | null>(null)
-  const [section,  setSection]  = useState<Section>('requests')
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('all')
 
   useEffect(() => {
@@ -153,162 +151,108 @@ export default function AdminPage() {
   const rejected = reviewed.length - approved
   const shownReviewed = reviewFilter === 'all' ? reviewed : reviewed.filter(r => r.status === reviewFilter)
 
-  const MENU: { key: Section; label: string; count: number }[] = [
-    { key: 'requests', label: '접근 요청', count: pending.length },
-    { key: 'users',    label: '사용자',    count: users.length },
-  ]
-
   const actionBtn = (kind: 'approve' | 'reject' | 'delete'): React.CSSProperties => ({
     padding: '7px 14px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer', flexShrink: 0,
     border: 'none',
-    background: kind === 'approve' ? 'var(--color-accent-primary)' : 'rgba(248,113,113,0.14)',
-    color: kind === 'approve' ? '#fff' : '#F87171',
+    background: kind === 'approve' ? 'var(--color-accent-primary)' : 'transparent',
+    color: kind === 'approve' ? '#fff' : 'var(--color-up)',
+    ...(kind === 'approve' ? {} : { border: '1px solid #4A2730' }),
   })
+
+  const sheet: React.CSSProperties = {
+    background: 'var(--color-background-primary)', border: '1px solid var(--color-border-secondary)',
+    borderRadius: 'var(--radius-card)', padding: '2px 18px',
+  }
+  const head = (title: string, aside?: React.ReactNode) => (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, margin: '36px 0 12px' }}>
+      <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{title}</h2>
+      {aside && <div style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>{aside}</div>}
+    </div>
+  )
 
   return (
     <PageShell
-      title="관리" subtitle={session?.user?.email ?? undefined} maxWidth={1100}
+      kicker="사용자 관리"
+      title={pending.length ? `승인을 기다리는 요청이 ${pending.length}건 있습니다.` : '승인을 기다리는 요청이 없습니다.'}
+      maxWidth={760}
       actions={<button onClick={() => router.push('/admin/ml')} style={{
-        fontSize: 12, fontWeight: 600, padding: '6px 12px', borderRadius: 16, cursor: 'pointer',
-        border: '1px solid var(--color-border-tertiary)', background: 'var(--color-background-primary)', color: 'var(--color-text-primary)',
+        fontSize: 13, fontWeight: 500, padding: '8px 14px', borderRadius: 8, cursor: 'pointer',
+        border: '1px solid var(--color-border-secondary)', background: 'var(--color-background-secondary)', color: 'var(--color-text-primary)',
       }}>타점·토론 기록</button>}
     >
-      {/* ── 요약 ── */}
-      <Card style={{ marginBottom: 16 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 16 }}>
-          <Stat label="대기 중 요청" value={`${pending.length}건`} color={pending.length ? STATUS_COLOR.pending : undefined} sub="승인 또는 거부 필요" />
-          <Stat label="승인" value={`${approved}건`} color={STATUS_COLOR.approved} />
-          <Stat label="거부" value={`${rejected}건`} color={STATUS_COLOR.rejected} />
-          <Stat label="가입 사용자" value={`${users.length}명`} />
-        </div>
-      </Card>
+      {pending.length > 0 && (
+        <section style={sheet}>
+          {pending.map((req, i) => (
+            <div key={req.id} style={{ ...rowStyle, ...(i === pending.length - 1 ? { borderBottom: 0 } : {}) }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                <Avatar text={req.email} />
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{req.email}</div>
+                  <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{fmtDateTime(req.requestedAt)}에 요청</div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button onClick={() => handleAction(req.id, 'approved')} style={actionBtn('approve')}>승인</button>
+                <button onClick={() => handleAction(req.id, 'rejected')} style={actionBtn('reject')}>거부</button>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '220px minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
-        {/* ── 왼쪽 메뉴 ── */}
-        <Card padding={8}>
-          <nav style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            {MENU.map(m => {
-              const on = m.key === section
-              return (
-                <button
-                  key={m.key}
-                  onClick={() => setSection(m.key)}
-                  aria-current={on ? 'page' : undefined}
-                  style={{
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
-                    padding: '11px 12px', borderRadius: 10, border: 'none', cursor: 'pointer',
-                    background: on ? 'rgba(59,130,246,0.16)' : 'transparent',
-                    color: on ? 'var(--color-accent-light)' : 'var(--color-text-primary)',
-                    fontSize: 14, fontWeight: on ? 700 : 500, textAlign: 'left',
-                  }}
-                >
-                  {m.label}
-                  <span style={{
-                    fontSize: 12, fontWeight: 700, minWidth: 22, padding: '1px 7px', borderRadius: 10, textAlign: 'center',
-                    background: m.key === 'requests' && m.count ? 'var(--color-up)' : 'var(--color-background-secondary)',
-                    color: m.key === 'requests' && m.count ? '#fff' : 'var(--color-text-secondary)',
-                  }}>{m.count}</span>
-                </button>
-              )
-            })}
-          </nav>
-        </Card>
+      {head('가입한 사용자', `${users.length}명, 삭제하면 포지션·관심종목도 함께 지워집니다`)}
+      <section style={sheet}>
+        {users.length === 0 ? (
+          <p style={{ margin: '14px 0', color: 'var(--color-text-secondary)', fontSize: 13 }}>가입한 사용자가 없습니다.</p>
+        ) : users.map((u, i) => {
+          const isSelf = u.email === session?.user?.email
+          return (
+            <div key={u.id} style={{ ...rowStyle, ...(i === users.length - 1 ? { borderBottom: 0 } : {}) }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                <Avatar text={u.name ?? u.email ?? '?'} />
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.name ?? u.email ?? '(이름 없음)'}</span>
+                    {isSelf && <span style={{ fontSize: 11, padding: '1px 7px', borderRadius: 9, background: 'var(--color-select)', color: 'var(--color-accent-light)' }}>나, 관리자</span>}
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {u.email ?? '이메일 없음'}, {fmtDate(u.createdAt)} 가입
+                  </div>
+                </div>
+              </div>
+              {!isSelf && <button onClick={() => handleDeleteUser(u.id)} style={actionBtn('delete')}>삭제</button>}
+            </div>
+          )
+        })}
+      </section>
 
-        {/* ── 오른쪽 내용 ── */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
-          {section === 'requests' && (
-            <>
-              <Card title={`대기 중 (${pending.length})`}>
-                {pending.length === 0 ? (
-                  <p style={{ margin: 0, color: 'var(--color-text-secondary)', fontSize: 13 }}>대기 중인 요청이 없습니다.</p>
-                ) : pending.map(req => (
-                  <div key={req.id} style={rowStyle}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-                      <Avatar text={req.email} />
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{req.email}</div>
-                        <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>요청 {fmtDateTime(req.requestedAt)}</div>
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <button onClick={() => handleAction(req.id, 'approved')} style={actionBtn('approve')}>승인</button>
-                      <button onClick={() => handleAction(req.id, 'rejected')} style={actionBtn('reject')}>거부</button>
+      {reviewed.length > 0 && (
+        <>
+          {head('처리한 요청', (
+            <SegTabs size="sm" value={reviewFilter} onChange={setReviewFilter} options={[
+              { key: 'all', label: `전체 ${reviewed.length}` },
+              { key: 'approved', label: `승인 ${approved}` },
+              { key: 'rejected', label: `거부 ${rejected}` },
+            ]} />
+          ))}
+          <section style={sheet}>
+            {shownReviewed.map((req, i) => (
+              <div key={req.id} style={{ ...rowStyle, ...(i === shownReviewed.length - 1 ? { borderBottom: 0 } : {}) }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                  <Avatar text={req.email} />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{req.email}</div>
+                    <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                      {fmtDateTime(req.requestedAt)}에 요청{req.reviewedAt && `, ${fmtDateTime(req.reviewedAt)}에 처리`}
                     </div>
                   </div>
-                ))}
-              </Card>
-
-              {reviewed.length > 0 && (
-                <Card
-                  title={`처리 완료 (${reviewed.length})`}
-                  action={
-                    <SegTabs
-                      size="sm"
-                      value={reviewFilter}
-                      onChange={setReviewFilter}
-                      options={[
-                        { key: 'all', label: '전체' },
-                        { key: 'approved', label: `승인 ${approved}` },
-                        { key: 'rejected', label: `거부 ${rejected}` },
-                      ]}
-                    />
-                  }
-                >
-                  {shownReviewed.map(req => (
-                    <div key={req.id} style={rowStyle}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-                        <Avatar text={req.email} />
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{req.email}</div>
-                          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
-                            요청 {fmtDateTime(req.requestedAt)}
-                            {req.reviewedAt && ` · 처리 ${fmtDateTime(req.reviewedAt)}`}
-                          </div>
-                        </div>
-                      </div>
-                      <StatusBadge status={req.status} />
-                    </div>
-                  ))}
-                </Card>
-              )}
-            </>
-          )}
-
-          {section === 'users' && (
-            <Card title={`사용자 (${users.length})`} action="삭제하면 포지션·관심종목도 함께 지워집니다">
-              {users.length === 0 ? (
-                <p style={{ margin: 0, color: 'var(--color-text-secondary)', fontSize: 13 }}>등록된 사용자가 없습니다.</p>
-              ) : users.map(u => {
-                const isSelf = u.email === session?.user?.email
-                return (
-                  <div key={u.id} style={rowStyle}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-                      <Avatar text={u.name ?? u.email ?? '?'} />
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.email ?? '(이메일 없음)'}</span>
-                          {isSelf && (
-                            <span style={{
-                              fontSize: 11, padding: '2px 8px', borderRadius: 10, fontWeight: 600,
-                              background: 'rgba(59,130,246,0.16)', color: 'var(--color-accent-light)',
-                            }}>관리자</span>
-                          )}
-                        </div>
-                        <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
-                          {u.name ?? '이름 없음'} · 가입 {fmtDate(u.createdAt)}
-                        </div>
-                      </div>
-                    </div>
-                    {!isSelf && (
-                      <button onClick={() => handleDeleteUser(u.id)} style={actionBtn('delete')}>삭제</button>
-                    )}
-                  </div>
-                )
-              })}
-            </Card>
-          )}
-        </div>
-      </div>
+                </div>
+                <StatusBadge status={req.status} />
+              </div>
+            ))}
+          </section>
+        </>
+      )}
     </PageShell>
   )
 }

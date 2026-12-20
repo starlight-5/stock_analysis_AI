@@ -163,12 +163,12 @@ function MlDaily() {
   })()
 
   return (
-    <div className="mlb" style={{ paddingTop: HEADER_H + 12, paddingBottom: BOTTOM_NAV_H + 40 }}>
+    <div className="mlb" style={{ paddingTop: HEADER_H + 36, paddingBottom: BOTTOM_NAV_H + 48 }}>
       <style>{CSS}</style>
       <div className="mlb-wrap">
         {/* ── 날짜 탭 ── */}
         <div className="mlb-top">
-          <b>타점</b>
+          <b>타점, 관리자 전용</b>
           <nav className="mlb-dates" aria-label="실행 날짜">
             {listState === 'loading' && <span className="mlb-dim">불러오는 중</span>}
             {listState === 'error' && <span className="mlb-dim">날짜 목록을 불러오지 못했습니다</span>}
@@ -396,23 +396,23 @@ const CSS = `
 .mlb { --mlb-bg:#0D121C; --mlb-surf:#131A27; --mlb-surf2:#182131; --mlb-line:#222B3B; --mlb-text:#E7EBF3; --mlb-sub:#C3CAD7;
   --mlb-muted:#8892A6; --mlb-faint:#5C6578;
   min-height:100vh; background:var(--mlb-bg); color:var(--mlb-text); }
-.mlb-wrap { max-width:1180px; margin:0 auto; padding:0 32px; }
+.mlb-wrap { max-width:1080px; margin:0 auto; padding:0 24px; }
 .mlb .num { font-variant-numeric:tabular-nums; }
 .mlb .r { text-align:right; }
 .mlb-dim { color:var(--mlb-muted); }
 .mlb button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; }
 .mlb button:focus-visible { outline:2px solid #4A86F0; outline-offset:2px; border-radius:6px; }
 
-.mlb-top { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:16px 0 18px; border-bottom:1px solid var(--mlb-line); }
-.mlb-top > b { font-size:18px; font-weight:700; flex:none; }
-.mlb-dates { display:flex; gap:4px; overflow-x:auto; font-size:13px; }
-.mlb-dates button { display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px; color:var(--mlb-muted); white-space:nowrap; }
+.mlb-top { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:0 0 6px; }
+.mlb-top > b { font-size:13px; font-weight:400; color:var(--mlb-muted); flex:none; }
+.mlb-dates { display:flex; gap:2px; padding:2px; overflow-x:auto; font-size:13px; background:var(--mlb-bg); border:1px solid var(--mlb-line); border-radius:8px; }
+.mlb-dates button { display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:6px; color:var(--mlb-muted); white-space:nowrap; }
 .mlb-dates button:hover { color:var(--mlb-text); }
 .mlb-dates button.on { background:var(--mlb-surf2); color:var(--mlb-text); font-weight:600; }
 .mlb-dates i { width:6px; height:6px; border-radius:50%; }
 
-.mlb-lead { display:grid; grid-template-columns:1fr auto; gap:32px; align-items:end; padding:36px 0 28px; }
-.mlb-lead h1 { margin:0; font-size:34px; font-weight:700; letter-spacing:-0.02em; line-height:1.3; }
+.mlb-lead { display:grid; grid-template-columns:1fr auto; gap:32px; align-items:end; padding:4px 0 24px; }
+.mlb-lead h1 { margin:0; font-size:26px; font-weight:700; letter-spacing:-0.015em; line-height:1.3; }
 .mlb-hot { color:var(--color-up); }
 .mlb-lead p { margin:10px 0 0; font-size:14px; color:var(--mlb-muted); max-width:620px; line-height:1.6; }
 .mlb-side { display:flex; flex-direction:column; align-items:flex-end; gap:6px; font-size:13px; color:var(--mlb-muted); text-align:right; }
@@ -427,13 +427,14 @@ const CSS = `
 .mlb-split-l { display:flex; justify-content:space-between; font-size:12px; color:var(--mlb-muted); }
 .mlb-split-l b { color:var(--mlb-text); font-weight:600; margin-right:4px; }
 
-.mlb-tbl { border-top:1px solid var(--mlb-line); }
+.mlb-tbl { border:1px solid var(--mlb-line); border-radius:12px; overflow:hidden; background:var(--mlb-surf); }
+.mlb-tbl > .mlb-item:last-child, .mlb-tbl > .mlb-rest:last-child { border-bottom:0; }
 .mlb-h, .mlb-tr { display:grid; grid-template-columns:20px 170px 92px minmax(0,1fr) 96px 52px 116px; align-items:center; gap:16px; padding:0 12px; }
-.mlb-h { font-size:12px; color:var(--mlb-muted); height:40px; border-bottom:1px solid var(--mlb-line); }
+.mlb-h { font-size:12px; color:var(--mlb-muted); height:38px; border-bottom:1px solid var(--mlb-line); }
 .mlb-item { border-bottom:1px solid var(--mlb-line); }
 .mlb-tr { width:100%; min-height:58px; text-align:left; font-size:14px; }
 .mlb-tr:hover { background:rgba(255,255,255,.02); }
-.mlb-tr[aria-expanded="true"] { background:var(--mlb-surf); }
+.mlb-tr[aria-expanded="true"] { background:var(--mlb-surf2); }
 .mlb-chev { width:14px; height:14px; color:var(--mlb-faint); transition:transform .15s; }
 .mlb-tr[aria-expanded="true"] .mlb-chev { transform:rotate(90deg); }
 .mlb-tk { min-width:0; }
@@ -450,7 +451,7 @@ const CSS = `
 .mlb-votes i.buy { background:rgba(242,84,91,.16); color:var(--color-up); }
 .mlb-votes i.sell { background:rgba(74,134,240,.16); color:var(--color-down); }
 
-.mlb-ex { display:grid; grid-template-columns:1.15fr 1fr; gap:40px; background:var(--mlb-surf); padding:4px 12px 28px 48px; }
+.mlb-ex { display:grid; grid-template-columns:1.15fr 1fr; gap:40px; background:var(--mlb-bg); border-top:1px solid var(--mlb-line); padding:4px 18px 24px 48px; }
 .mlb-ex h4 { margin:18px 0 8px; font-size:12px; color:var(--mlb-muted); font-weight:500; }
 .mlb-ex > div > p { margin:0; font-size:14px; line-height:1.65; color:var(--mlb-sub); max-width:62ch; }
 .mlb-an { list-style:none; margin:0; padding:0; display:grid; gap:12px; }
@@ -471,10 +472,10 @@ const CSS = `
 .mlb-none { padding:20px 12px; color:var(--mlb-muted); font-size:13px; }
 
 .mlb-all { padding:20px 0 8px; }
-.mlb-tabs { display:flex; gap:4px; margin-bottom:12px; }
-.mlb-tabs button { padding:6px 12px; border-radius:999px; font-size:13px; color:var(--mlb-muted); }
+.mlb-tabs { display:inline-flex; gap:2px; padding:2px; margin-bottom:12px; background:var(--mlb-bg); border:1px solid var(--mlb-line); border-radius:8px; }
+.mlb-tabs button { padding:5px 10px; border-radius:6px; font-size:13px; color:var(--mlb-muted); }
 .mlb-tabs button.on { background:var(--mlb-surf2); color:var(--mlb-text); font-weight:600; }
-.mlb-scroll { overflow:auto; max-height:520px; border:1px solid var(--mlb-line); border-radius:10px; }
+.mlb-scroll { overflow:auto; max-height:520px; border:1px solid var(--mlb-line); border-radius:12px; background:var(--mlb-surf); }
 .mlb table { width:100%; border-collapse:collapse; }
 .mlb th { position:sticky; top:0; background:var(--mlb-surf); text-align:left; font-size:12px; font-weight:500; color:var(--mlb-muted);
   padding:8px 12px; border-bottom:1px solid var(--mlb-line); white-space:nowrap; }

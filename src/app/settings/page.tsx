@@ -1,23 +1,20 @@
 'use client'
 /**
- * SettingsPage — 왼쪽 메뉴 + 오른쪽 내용 카드
- *   계정 정보 : 프로필, 로그인 방식, 로그아웃
- *   관리자    : (관리자만) 접근 요청 관리 화면으로 이동
- *   계정 관리 : 계정 탈퇴
+ * SettingsPage — 한 열 줄 목록
+ *   내 계정   : 이름·로그인 방식·권한, 로그아웃
+ *   사용자 관리: (관리자만) 관리 화면으로 이동
+ *   계정 탈퇴 : 확인 후 모든 데이터 삭제
  */
 import { useState } from 'react'
 import { useSession, signOut } from 'next-auth/react'
 import { useRouter } from 'next/navigation'
-import { PageShell, Card } from '@/components/ui'
-
-type Section = 'account' | 'admin' | 'danger'
+import { PageShell, SectionHead } from '@/components/ui'
 
 export default function SettingsPage() {
   const { data: session, status } = useSession()
   const router  = useRouter()
   const isAdmin = !!(session?.user as { isAdmin?: boolean } | undefined)?.isAdmin
 
-  const [section,  setSection]  = useState<Section>('account')
   const [confirm,  setConfirm]  = useState(false)
   const [loading,  setLoading]  = useState(false)
   const [error,    setError]    = useState<string | null>(null)
@@ -46,170 +43,75 @@ export default function SettingsPage() {
   const user = session?.user
   const initial = (user?.name?.[0] ?? user?.email?.[0] ?? '?').toUpperCase()
 
-  const MENU: { key: Section; label: string; icon: string }[] = [
-    { key: 'account', label: '계정 정보', icon: '👤' },
-    ...(isAdmin ? [{ key: 'admin' as const, label: '관리자', icon: '🛡️' }] : []),
-    { key: 'danger', label: '계정 관리', icon: '⚠️' },
-  ]
-
-  const row = (label: string, value: React.ReactNode) => (
-    <div style={{
-      display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12,
-      padding: '12px 0', borderBottom: '1px solid var(--color-border-tertiary)', fontSize: 14,
-    }}>
-      <span style={{ color: 'var(--color-text-secondary)' }}>{label}</span>
-      <span style={{ fontWeight: 600, textAlign: 'right' }}>{value}</span>
-    </div>
-  )
+  const sheet: React.CSSProperties = {
+    background: 'var(--color-background-primary)', border: '1px solid var(--color-border-secondary)',
+    borderRadius: 'var(--radius-card)', overflow: 'hidden',
+  }
+  const srow: React.CSSProperties = {
+    display: 'grid', gridTemplateColumns: '1fr auto', gap: 16, alignItems: 'center', padding: '14px 18px',
+  }
+  const lineBtn: React.CSSProperties = {
+    padding: '8px 14px', borderRadius: 8, fontSize: 13, fontWeight: 500, cursor: 'pointer', whiteSpace: 'nowrap',
+    background: 'var(--color-background-secondary)', color: 'var(--color-text-primary)', border: '1px solid var(--color-border-secondary)',
+  }
+  const sub: React.CSSProperties = { display: 'block', fontSize: 13, color: 'var(--color-text-secondary)', marginTop: 2 }
 
   return (
-    <PageShell title="설정" maxWidth={960}>
-      <div style={{ display: 'grid', gridTemplateColumns: '220px minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
-        {/* ── 왼쪽 메뉴 ── */}
-        <Card padding={8}>
-          <nav style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            {MENU.map(m => {
-              const on = m.key === section
-              return (
-                <button
-                  key={m.key}
-                  onClick={() => setSection(m.key)}
-                  aria-current={on ? 'page' : undefined}
-                  style={{
-                    display: 'flex', alignItems: 'center', gap: 10,
-                    padding: '11px 12px', borderRadius: 10, border: 'none', cursor: 'pointer',
-                    background: on ? 'rgba(59,130,246,0.16)' : 'transparent',
-                    color: on ? 'var(--color-accent-light)' : 'var(--color-text-primary)',
-                    fontSize: 14, fontWeight: on ? 700 : 500, textAlign: 'left',
-                  }}
-                >
-                  <span aria-hidden>{m.icon}</span>{m.label}
-                </button>
-              )
-            })}
-          </nav>
-        </Card>
-
-        {/* ── 오른쪽 내용 ── */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {section === 'account' && (
-            <Card title="계정 정보">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 8 }}>
-                {user?.image ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={user.image} alt="" style={{ width: 56, height: 56, borderRadius: '50%' }} />
-                ) : (
-                  <div style={{
-                    width: 56, height: 56, borderRadius: '50%', display: 'grid', placeItems: 'center',
-                    background: 'var(--color-accent-primary)', color: '#fff', fontSize: 22, fontWeight: 700,
-                  }}>{initial}</div>
-                )}
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 17, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
-                    {user?.name ?? '사용자'}
-                    {isAdmin && (
-                      <span style={{
-                        fontSize: 11, padding: '2px 8px', borderRadius: 10, fontWeight: 600,
-                        background: 'rgba(59,130,246,0.16)', color: 'var(--color-accent-light)',
-                      }}>관리자</span>
-                    )}
-                  </div>
-                  <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', marginTop: 2 }}>{user?.email}</div>
-                </div>
-                <button
-                  onClick={() => signOut({ callbackUrl: '/login' })}
-                  style={{
-                    marginLeft: 'auto', padding: '8px 16px', borderRadius: 10, fontSize: 13, fontWeight: 600,
-                    background: 'var(--color-background-secondary)', color: 'var(--color-text-primary)',
-                    border: '1px solid var(--color-border-secondary)', cursor: 'pointer',
-                  }}
-                >
-                  로그아웃
-                </button>
-              </div>
-              {row('이메일', user?.email ?? '—')}
-              {row('권한', isAdmin ? '관리자' : '승인된 사용자')}
-            </Card>
+    <PageShell title="설정" maxWidth={760}>
+      <section style={sheet}>
+        <div style={{ ...srow, gridTemplateColumns: 'auto 1fr auto', borderBottom: isAdmin ? '1px solid var(--color-border-tertiary)' : 0 }}>
+          {user?.image ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={user.image} alt="" style={{ width: 40, height: 40, borderRadius: '50%' }} />
+          ) : (
+            <div style={{ width: 40, height: 40, borderRadius: '50%', display: 'grid', placeItems: 'center', background: 'var(--color-accent-primary)', color: '#fff', fontSize: 16, fontWeight: 700 }}>{initial}</div>
           )}
+          <div style={{ minWidth: 0 }}>
+            <b style={{ fontWeight: 600 }}>{user?.name ?? '사용자'}</b>
+            <span style={{ ...sub, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {user?.email}, Google로 로그인, {isAdmin ? '관리자' : '승인된 사용자'}
+            </span>
+          </div>
+          <button onClick={() => signOut({ callbackUrl: '/login' })} style={lineBtn}>로그아웃</button>
+        </div>
+        {isAdmin && (
+          <div style={srow}>
+            <div><b style={{ fontWeight: 600 }}>사용자 관리</b><span style={sub}>접근 요청 승인과 사용자 삭제</span></div>
+            <button onClick={() => router.push('/admin')} style={lineBtn}>열기</button>
+          </div>
+        )}
+      </section>
 
-          {section === 'admin' && isAdmin && (
-            <Card title="관리자">
-              <p style={{ margin: '0 0 16px', fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.6 }}>
-                접근 요청 승인·거절과 사용자 차단은 관리 화면에서 합니다.
-              </p>
-              <button
-                onClick={() => router.push('/admin')}
-                style={{
-                  padding: '10px 18px', borderRadius: 10, fontSize: 13, fontWeight: 600,
-                  background: 'var(--color-accent-primary)', color: '#fff', border: 'none', cursor: 'pointer',
-                }}
-              >
-                관리 화면 열기 →
-              </button>
-            </Card>
-          )}
-
-          {section === 'danger' && (
-            <Card title="계정 탈퇴">
-              <p style={{ margin: '0 0 16px', fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.6 }}>
-                탈퇴 시 포지션, 관심종목 등 모든 데이터가 영구 삭제됩니다.
-              </p>
-
-              {isAdmin ? (
-                <p style={{ margin: 0, fontSize: 13, color: 'var(--color-warning-text)' }}>
-                  관리자 계정은 탈퇴할 수 없습니다.
-                </p>
-              ) : !confirm ? (
-                <button
-                  onClick={() => setConfirm(true)}
-                  style={{
-                    padding: '9px 20px', borderRadius: 10, fontSize: 13, fontWeight: 600,
-                    background: 'var(--color-error-bg)', color: 'var(--color-error-text)',
-                    border: '1px solid var(--color-error-border)', cursor: 'pointer',
-                  }}
-                >
-                  계정 탈퇴
-                </button>
-              ) : (
-                <div style={{
-                  background: 'var(--color-error-bg)', border: '1px solid var(--color-error-border)',
-                  borderRadius: 10, padding: '14px',
-                  display: 'flex', flexDirection: 'column', gap: 12,
-                }}>
-                  <p style={{ margin: 0, fontSize: 13, color: 'var(--color-error-text)', fontWeight: 500 }}>
-                    정말 탈퇴하시겠습니까? 이 작업은 되돌릴 수 없습니다.
-                  </p>
-                  {error && <p style={{ margin: 0, fontSize: 13, color: 'var(--color-error-text)' }}>{error}</p>}
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <button
-                      onClick={handleDelete}
-                      disabled={loading}
-                      style={{
-                        padding: '8px 20px', borderRadius: 8, fontSize: 13, fontWeight: 600,
-                        background: loading ? 'var(--color-border-secondary)' : 'var(--color-negative-dark)', color: '#fff',
-                        border: 'none', cursor: loading ? 'not-allowed' : 'pointer',
-                      }}
-                    >
-                      {loading ? '처리 중...' : '탈퇴 확인'}
-                    </button>
-                    <button
-                      onClick={() => { setConfirm(false); setError(null) }}
-                      disabled={loading}
-                      style={{
-                        padding: '8px 20px', borderRadius: 8, fontSize: 13, fontWeight: 600,
-                        background: 'none', color: 'var(--color-text-secondary)',
-                        border: '1px solid var(--color-border-secondary)', cursor: 'pointer',
-                      }}
-                    >
-                      취소
-                    </button>
-                  </div>
-                </div>
-              )}
-            </Card>
+      <SectionHead title="계정" />
+      <section style={sheet}>
+        <div style={srow}>
+          <div>
+            <b style={{ fontWeight: 600 }}>계정 탈퇴</b>
+            <span style={sub}>{isAdmin ? '관리자 계정은 탈퇴할 수 없습니다.' : '포지션과 관심종목이 모두 지워지고 되돌릴 수 없습니다.'}</span>
+          </div>
+          {!isAdmin && !confirm && (
+            <button onClick={() => setConfirm(true)} style={{ ...lineBtn, background: 'transparent', color: 'var(--color-up)', border: '1px solid #4A2730' }}>탈퇴</button>
           )}
         </div>
-      </div>
+        {!isAdmin && confirm && (
+          <div style={{ padding: '14px 18px', borderTop: '1px solid var(--color-border-tertiary)', background: 'var(--color-error-bg)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--color-error-text)', fontWeight: 500 }}>
+              정말 탈퇴할까요? 포지션·관심종목·계정 정보가 모두 지워지고 되돌릴 수 없습니다.
+            </p>
+            {error && <p style={{ margin: 0, fontSize: 13, color: 'var(--color-error-text)' }}>{error}</p>}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                onClick={handleDelete}
+                disabled={loading}
+                style={{ ...lineBtn, background: 'var(--color-up)', color: '#fff', border: 'none', fontWeight: 600, cursor: loading ? 'not-allowed' : 'pointer' }}
+              >
+                {loading ? '지우는 중…' : '탈퇴하고 모두 지우기'}
+              </button>
+              <button onClick={() => { setConfirm(false); setError(null) }} disabled={loading} style={lineBtn}>취소</button>
+            </div>
+          </div>
+        )}
+      </section>
     </PageShell>
   )
 }
