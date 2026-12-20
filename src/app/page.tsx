@@ -21,7 +21,9 @@ import { useMarketStatus } from '@/hooks/useMarketStatus'
 import { useTrendingSectors } from '@/hooks/useTrendingSectors'
 import { useWatchlist } from '@/hooks/useWatchlist'
 import { useWatchlistData } from '@/hooks/useWatchlistData'
-import type { MarketData } from '@/types/market'
+import { useRankings } from '@/hooks/useRankings'
+import RankingTable from '@/components/RankingTable'
+import type { MarketData, MarketTab, SortMode } from '@/types/market'
 
 const COUNT_WORD = ['', '한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열']
 const NEAR_STOP = 3
@@ -58,7 +60,14 @@ export default function HomePage() {
   const market = useMarketData()
   const { krOpen, usOpen } = useMarketStatus()
   const sectors = useTrendingSectors()
-  const { watchlist, remove, loading: wlLoading } = useWatchlist()
+  const { watchlist, watchedSet, add: addWatch, remove, loading: wlLoading } = useWatchlist()
+  // 전체 종목(거래대금·거래량 순위)
+  const [marketTab, setMarketTab] = useState<MarketTab>('us')
+  const [sortMode, setSortMode] = useState<SortMode>('dollar')
+  const { rankings, error: rankError, loading: rankLoading, refreshing: rankRefreshing, lastUpdated: rankUpdated } = useRankings(marketTab)
+  const sortedRank = useMemo(() => rankings
+    ? [...rankings].sort((a, b) => sortMode === 'dollar' ? b.dollarVolume - a.dollarVolume : b.volume - a.volume)
+    : null, [rankings, sortMode])
   const wlTickers = useMemo(() => watchlist.map(w => w.ticker), [watchlist])
   const { quotes } = useWatchlistData(wlTickers)
   const [editWl, setEditWl] = useState(false)
@@ -253,8 +262,24 @@ export default function HomePage() {
           )}
         </Sheet>
         <p style={{ margin: '10px 2px 0', fontSize: 12, color: 'var(--color-text-faint)' }}>
-          관심종목은 발굴 화면의 거래대금 순위에서 ♡를 눌러 더합니다.
+          관심종목은 아래 전체 종목에서 ♡를 눌러 더합니다.
         </p>
+
+        <SectionHead title="전체 종목" aside="거래대금 또는 거래량 순, 누르면 종목 화면" />
+        <RankingTable
+          sorted={sortedRank}
+          loading={rankLoading}
+          error={rankError}
+          refreshing={rankRefreshing}
+          lastUpdated={rankUpdated}
+          marketTab={marketTab}
+          setMarketTab={setMarketTab}
+          sortMode={sortMode}
+          setSortMode={setSortMode}
+          watchedSet={watchedSet}
+          addToWatchlist={addWatch}
+          navigate={(path: string) => router.push(path)}
+        />
       </PageShell>
     </AuthGuard>
   )
