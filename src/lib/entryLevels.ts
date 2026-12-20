@@ -58,7 +58,7 @@ export function snapEntries<T extends StrategyEntry & { level?: string }>(entrie
   const merged = new Map<string, T>()
   for (const e of entries) {
     const lv = (e.level && byKey.get(e.level)) ||
-      levels.reduce((best, l) => (Math.abs(l.price - e.price) < Math.abs(best.price - e.price) ? l : best))
+      levels.reduce((best, l) => (Math.abs(l.price - e.price) < Math.abs(best.price - e.price) ? l : best), levels[0])
     const prev = merged.get(lv.key)
     if (prev) { prev.ratio += e.ratio; continue }
     merged.set(lv.key, { ...e, price: lv.price, level: lv.key, reason: tagReason(e.reason, lv.label) })
