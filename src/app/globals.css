@@ -1,13 +1,13 @@
 :root {
   /* 배경: tertiary = 페이지, primary = 카드·헤더, secondary = 카드 안 강조면 */
-  --color-background-primary:   #161C2E;
-  --color-background-secondary: #1F2639;
-  --color-background-tertiary:  #0E1322;
-  --color-text-primary:         #F1F4FA;
-  --color-text-secondary:       #8C95AD;
-  --color-border-primary:       #34405E;
-  --color-border-secondary:     #263049;
-  --color-border-tertiary:      #1D2438;
+  --color-background-primary:   #131A27;
+  --color-background-secondary: #182131;
+  --color-background-tertiary:  #0D121C;
+  --color-text-primary:         #E7EBF3;
+  --color-text-secondary:       #8892A6;
+  --color-border-primary:       #2E3A50;
+  --color-border-secondary:     #222B3B;
+  --color-border-tertiary:      #1C2433;
 
   /* 에러/경고 (다크 모드) */
   --color-error-bg:      #2D1515;
@@ -21,16 +21,20 @@
   --color-info-text:     #7BA3FF;
 
   /* 어센트 / CTA */
-  --color-accent-primary: #3B82F6;
-  --color-accent-light:   #60A5FA;
+  --color-accent-primary: #2F6FE0;
+  --color-accent-light:   #5B8DEF;
   --color-accent-muted:   #A5C4FF;
 
   /* 시세 등락 — 국내 관례: 빨강 = 상승, 파랑 = 하락 (매수/매도 신호색과 별개) */
-  --color-up:   #FF4D5E;
-  --color-down: #4C8DFF;
+  --color-up:   #F2545B;
+  --color-down: #4A86F0;
 
   /* 카드 */
-  --radius-card: 14px;
+  --radius-card: 12px;
+  --color-text-sub:   #C3CAD7;
+  --color-text-faint: #5C6578;
+  --color-ok:         #3FB68B;
+  --color-select:     #1E2A40;
 
   /* 시그널 — 긍정 */
   --color-positive:       #4ADE80;
@@ -65,7 +69,9 @@
 
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Pretendard', 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-plex), 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
   color: var(--color-text-primary);
   background: var(--color-background-tertiary);
 }
@@ -89,4 +95,36 @@ body {
 .focusable:focus-visible {
   outline: 2px solid var(--color-accent-primary);
   outline-offset: 2px;
+}
+
+/* ── 앱 틀: 위쪽 탭 메뉴 (넓은 화면) / 아래 탭 (좁은 화면) ── */
+.nav-tabs { display: flex; }
+.nav-bottom { display: none; }
+.nav-search { display: block; }
+@media (max-width: 900px) {
+  .nav-tabs { display: none; }
+  .nav-bottom { display: flex; }
+}
+@media (max-width: 600px) {
+  .nav-search { display: none; }
+}
+
+/* ── 브리핑 화면 공통 ── */
+.bf-num { font-variant-numeric: tabular-nums; }
+.bf-row:hover { background: rgba(255,255,255,.02); }
+.bf-cols3 { display: grid; grid-template-columns: repeat(3, 1fr); }
+.bf-cols3 > * { border-right: 1px solid var(--color-border-tertiary); }
+.bf-cols3 > *:last-child { border-right: 0; }
+.bf-cols2 { display: grid; grid-template-columns: 1fr 1fr; }
+.bf-trail { display: grid; grid-template-columns: 170px 1fr 110px; gap: 20px; align-items: center; }
+.bf-rec { display: grid; grid-template-columns: 170px 90px 1fr 290px; gap: 18px; align-items: center; }
+.bf-wl { display: grid; grid-template-columns: repeat(5, 1fr); }
+@media (max-width: 900px) {
+  .bf-cols3, .bf-cols2 { grid-template-columns: 1fr; }
+  .bf-cols3 > *, .bf-cols2 > * { border-right: 0; border-bottom: 1px solid var(--color-border-tertiary); }
+  .bf-trail { grid-template-columns: 1fr auto; }
+  .bf-trail > .bf-trail-axis { grid-column: 1 / -1; grid-row: 2; }
+  .bf-rec { grid-template-columns: 1fr auto; }
+  .bf-rec > .bf-wide { grid-column: 1 / -1; }
+  .bf-wl { grid-template-columns: repeat(2, 1fr); }
 }
