@@ -4,6 +4,7 @@ import { useState } from 'react'
 import type { StrategyResult, IndicatorSnapshot, HoldingGuide } from '@/types/stock'
 import PriceSpectrumBar from './PriceSpectrumBar'
 import EntryVerdict from './EntryVerdict'
+import { strategyDiff } from '@/lib/strategyDiff'
 
 const SIGNAL_META = {
   strong_buy:  { label: '강력 매수', bg: '#E1F5EE', color: '#085041', border: 'var(--color-positive-dark)' },
@@ -176,12 +177,17 @@ interface Props {
   livePrice?: number | null
   liveExt?: import('@/types/price').ExtInfo | null
   onAnalyze: (entryPrice?: number) => void
+  /** 하루 고정 전략이면 그 기준 거래일 */
+  fixedAsOf?: string | null
+  /** 같은 거래일 전략을 새로 만들었을 때 이전 전략 */
+  previous?: StrategyResult | null
+  onRegenerate?: () => void
 }
 
 export default function StrategyPanel({
   ticker, name, strategy, snapshot, isLoading, isGeminiAnalysis, isFallback, fromCache, fromDB, fromRecommendation,
   livePrice, liveExt,
-  onAnalyze,
+  onAnalyze, fixedAsOf, previous, onRegenerate,
 }: Props) {
   const [showRaw,          setShowRaw]          = useState(false)
   const [registering,      setRegistering]      = useState(false)
@@ -384,7 +390,24 @@ export default function StrategyPanel({
                 오늘의 추천 전략
               </span>
             )}
-            {fromCache && !fromDB && !fromRecommendation && (
+            {fixedAsOf && !fromDB && !fromRecommendation && (
+              <span title="같은 거래일 종가 기준으로는 다시 분석해도 이 전략을 보여줍니다" style={{
+                fontSize: 11, padding: '1px 7px', borderRadius: 10,
+                background: '#EEF0F8', color: '#4B5DA0', border: '0.5px solid #9BAAD4',
+              }}>
+                📌 {fixedAsOf} 종가 기준 고정
+              </span>
+            )}
+            {fixedAsOf && !fromDB && !fromRecommendation && onRegenerate && (
+              <button
+                onClick={() => { if (confirm('같은 거래일 전략을 새로 만들면 지금 전략을 대체합니다. 진행할까요?')) onRegenerate() }}
+                disabled={isLoading}
+                style={{ fontSize: 11, background: 'none', border: 'none', padding: 0, color: 'var(--color-text-secondary)', textDecoration: 'underline', cursor: 'pointer' }}
+              >
+                새로 만들기
+              </button>
+            )}
+            {fromCache && !fixedAsOf && !fromDB && !fromRecommendation && (
               <span style={{
                 fontSize: 11, padding: '1px 7px', borderRadius: 10,
                 background: '#EEF0F8', color: '#4B5DA0', border: '0.5px solid #9BAAD4',
@@ -393,6 +416,15 @@ export default function StrategyPanel({
               </span>
             )}
           </div>
+
+          {previous && (() => {
+            const d = strategyDiff(previous, strategy, (v) => formatPrice(v, isKR))
+            return (
+              <div style={{ fontSize: 12, padding: '8px 10px', borderRadius: 8, marginBottom: 12, background: 'var(--color-background-secondary)', color: 'var(--color-text-secondary)' }}>
+                <b style={{ color: 'var(--color-text-primary)' }}>이전 전략 대비</b> {d.length ? d.join(' · ') : '달라진 점 없음'}
+              </div>
+            )
+          })()}
 
           {/* 요약 */}
           <p style={{ fontSize: 13, lineHeight: 1.7, color: 'var(--color-text-primary)', margin: '0 0 16px' }}>

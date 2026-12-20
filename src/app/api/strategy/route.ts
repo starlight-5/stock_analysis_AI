@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import type { Prisma } from '@prisma/client'
 import { fetchStockData } from '@/lib/dataSource'
 import { calcIndicators, getSnapshot } from '@/lib/indicators'
 import { fetchLivePrice } from '@/lib/livePrice'
@@ -169,6 +170,9 @@ export async function POST(req: NextRequest) {
           fallbackMode: rec.fallback,
         })
       }
+      // 하루 고정 전략 (가장 최근 거래일 것)
+      const daily = await prisma.strategyDaily.findFirst({ where: { ticker }, orderBy: { asOfDate: 'desc' } })
+      if (daily) return NextResponse.json({ strategy: daily.strategy, snapshot: daily.snapshot, fromDaily: true, fixedAsOf: daily.asOfDate })
       // 서버 캐시
       const cached = getCachedStrategy(ticker)
       if (cached) return NextResponse.json({ ...cached, fromCache: true })
@@ -187,6 +191,9 @@ export async function POST(req: NextRequest) {
       where: { userId, ticker, status: 'active' },
     })
     if (position) positionContext = buildPositionContext(position, isKR)
+    // 진입가 입력·보유 포지션 맞춤 분석은 사람마다 다르므로 하루 고정 전략으로 쓰지 않는다
+    const shared = !position && entryPrice == null
+    const override = body.override === true
 
     // 1. 주가 데이터 페치
     const result = await fetchStockData(ticker)
@@ -197,6 +204,14 @@ export async function POST(req: NextRequest) {
     // 2. 지표 계산
     const indicators = calcIndicators(bars)
     snap = getSnapshot(bars, indicators)
+
+    // 같은 거래일 종가 기준 전략이 이미 있으면 그대로 (재분석해도 같은 전략)
+    const fixed = shared
+      ? await prisma.strategyDaily.findUnique({ where: { asOfDate_ticker: { asOfDate: snap.asOfDate, ticker } } })
+      : null
+    if (fixed && !override) {
+      return NextResponse.json({ strategy: fixed.strategy, snapshot: fixed.snapshot, fromDaily: true, fixedAsOf: fixed.asOfDate })
+    }
 
     // 4. 뉴스 + 실적 + 실시간 현재가 병렬 fetch
     const [news, earnings, livePrice] = await Promise.all([
@@ -211,9 +226,22 @@ export async function POST(req: NextRequest) {
     })
 
     // 6. 파싱 및 응답
-    const strategy = parseStrategyResponse(rawText, ticker)
+    const strategy = parseStrategyResponse(rawText, ticker, snap)
     const responseData = { strategy, snapshot: snap, dataSource: source, barsCount }
-    setCachedStrategy(ticker, responseData)
+    const parsedOk = strategy.buyStrategy.entries.length > 0 && strategy.buyStrategy.stopLoss > 0
+    if (shared && parsedOk) {
+      const json = (x: unknown) => x as Prisma.InputJsonValue
+      await prisma.strategyDaily.upsert({
+        where: { asOfDate_ticker: { asOfDate: snap.asOfDate, ticker } },
+        create: { asOfDate: snap.asOfDate, ticker, strategy: json(strategy), snapshot: json(snap), signal: strategy.signal },
+        update: { strategy: json(strategy), snapshot: json(snap), signal: strategy.signal, createdAt: new Date() },
+      })
+      return NextResponse.json({
+        ...responseData, fromDaily: true, fixedAsOf: snap.asOfDate,
+        previous: fixed ? fixed.strategy : null, // 새로 만들기 전의 전략 (달라진 점 표시용)
+      })
+    }
+    if (shared) setCachedStrategy(ticker, responseData)
     return NextResponse.json(responseData)
 
   } catch (e: any) {
