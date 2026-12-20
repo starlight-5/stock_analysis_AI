@@ -153,4 +153,6 @@ export interface Position {
   holding?: HoldingGuide
   status: 'active' | 'closed'
   closedAt?: string
+  /** 등록 다음 거래일부터의 일봉 최저가 (GET /api/positions?withFills=1 일 때만, 조회 실패 시 null) */
+  barLowSinceEntry?: number | null
 }

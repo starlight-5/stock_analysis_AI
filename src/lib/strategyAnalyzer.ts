@@ -6,6 +6,7 @@ import { fetchStockData } from '@/lib/dataSource'
 import { calcIndicators, getSnapshot } from '@/lib/indicators'
 import { fetchLivePrice } from '@/lib/livePrice'
 import { generateText, isLlmConfigured } from '@/lib/llm'
+import { capStopBelowEntries, normalizeRatios } from '@/lib/positionMath'
 import type { StrategyResult, IndicatorSnapshot } from '@/types/stock'
 
 function todayKST(): string {
@@ -357,10 +358,11 @@ export function parseStrategyResponse(raw: string, ticker: string): StrategyResu
     signal: parsed.signal ?? 'watch',
     buyStrategy: (() => {
       const stopLoss = sanitizePrice(parsed.buyStrategy?.stopLoss)
-      const entries = (parsed.buyStrategy?.entries ?? [])
-        .map((e: any) => ({ ...e, price: sanitizePrice(e.price) }))
-        .filter((e: any) => e.price > stopLoss)
-        .sort((a: any, b: any) => b.price - a.price)
+      // 손절선 이하 진입가는 버리고(매수 즉시 손절), 남은 비중을 합 100으로 다시 맞춘다
+      const entries = normalizeRatios<StrategyResult['buyStrategy']['entries'][number]>((parsed.buyStrategy?.entries ?? [])
+        .map((e: any) => ({ ...e, price: sanitizePrice(e.price), ratio: Number(e.ratio), reason: String(e.reason ?? '') }))
+        .filter((e: any) => e.price > 0 && e.price > stopLoss)
+        .sort((a: any, b: any) => b.price - a.price))
       return {
         type: parsed.buyStrategy?.type ?? 'split',
         entries,
@@ -528,6 +530,14 @@ export function generateRuleBasedStrategy(ticker: string, snap: IndicatorSnapsho
       (snap.volumeRatio ?? 1) < 0.8 ? '거래량 부족 — 돌파 신뢰도 낮음' : '거래량 평이 — 강한 모멘텀 부재',
       macdScore === 0 ? 'MACD 신호 불명확 — 추가 관망 필요' : '지표 혼조로 전략 판단 어려움',
     ]
+  }
+
+  // 지지선을 볼린저 하단으로 잡은 경우(현재가 < BB 하단) 손절선이 진입가보다 위로 갈 수 있다.
+  // AI 응답과 같은 규칙으로 맞춘다: 손절선은 가장 낮은 진입가보다 1% 이상 아래.
+  const capped = capStopBelowEntries(entries, stopLoss, r)
+  if (capped.adjusted) {
+    stopLoss = capped.stopLoss
+    stopLossReason = `${stopLossReason} (최저 진입가 1% 아래로 조정)`
   }
 
   const holdingMap: Record<StrategyResult['signal'], { minWeeks: number; targetWeeks: number; maxWeeks: number }> = {

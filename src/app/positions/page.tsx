@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import AuthGuard from '@/components/AuthGuard'
 import PriceSpectrumBar from '@/components/PriceSpectrumBar'
 import type { Position } from '@/types/stock'
+import { avgFilledEntry, filledRatio, lowSinceRegistration, normalizeRatios } from '@/lib/positionMath'
 import type { PriceData, ExtInfo } from '@/types/price'
 import { useRefreshTick } from '@/hooks/useRefreshTick'
 
@@ -17,8 +18,16 @@ const fmtCur = (ticker: string, p: number) =>
     ? `${p.toLocaleString('ko-KR')}원`
     : `$${p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const diffPct = (cur: number, target: number) => ((target - cur) / cur) * 100
-/** 분할 진입 비중으로 가중한 평균 진입가 */
-const avgEntryOf = (pos: Position) => pos.entries.reduce((s, e) => s + e.price * (e.ratio / 100), 0)
+/**
+ * 체결 기준 진입 상태. 등록 이후 최저가(일봉 최저가와 현재가 중 낮은 값)가 닿은 차수만 체결로 본다.
+ * 평균 진입가 = 체결된 차수만의 비중 가중 평균 (아직 체결 없음 → null).
+ * 비중 합이 100이 아닌 기존 데이터도 화면에서는 100으로 맞춰 보여준다.
+ */
+const fillStateOf = (pos: Position, cur: number | null) => {
+  const entries = normalizeRatios(pos.entries)
+  const low = lowSinceRegistration(pos.barLowSinceEntry, cur)
+  return { entries, low, avgEntry: avgFilledEntry(entries, low), filledPct: filledRatio(entries, low) }
+}
 
 const SIGNAL_META: Record<string, { label: string; color: string; bg: string }> = {
   strong_buy:  { label: '강력매수', color: '#34D399', bg: 'rgba(52,211,153,0.16)' },
@@ -36,7 +45,7 @@ function usePositions() {
 
   const load = useCallback(async () => {
     try {
-      const r    = await fetch('/api/positions', { cache: 'no-store' })
+      const r    = await fetch('/api/positions?withFills=1', { cache: 'no-store' })
       const data = await r.json()
       if (Array.isArray(data)) setPositions(data)
     } catch {}
@@ -78,8 +87,8 @@ const PositionCard = memo(function PositionCard({
 }) {
   const isKR     = IS_KR(pos.ticker)
   const meta     = SIGNAL_META[pos.signal] ?? SIGNAL_META.watch
-  const avgEntry = avgEntryOf(pos)
-  const retPct   = cur != null && avgEntry > 0 ? diffPct(avgEntry, cur) : null
+  const { entries, low, avgEntry, filledPct } = fillStateOf(pos, cur)
+  const retPct   = cur != null && avgEntry != null ? diffPct(avgEntry, cur) : null
 
   const elapsed  = Math.max(0, Math.floor((Date.now() - new Date(pos.registeredAt).getTime()) / 86400000))
   const elapsedW = elapsed / 7
@@ -167,7 +176,8 @@ const PositionCard = memo(function PositionCard({
       {cur != null && (
         <PriceSpectrumBar
           stopLoss={pos.stopLoss}
-          entries={pos.entries}
+          entries={entries}
+          avgEntry={avgEntry}
           currentPrice={cur}
           targets={pos.targets}
           isKR={isKR}
@@ -176,10 +186,15 @@ const PositionCard = memo(function PositionCard({
 
       {/* ── 매수 ── */}
       <div style={{ marginBottom: 12 }}>
-        <div style={sectionTitle}>매수 {pos.entryType === 'split' ? '분할' : '일괄'}</div>
-        {pos.entries.map((e, i) => {
+        <div style={sectionTitle}>
+          매수 {pos.entryType === 'split' ? '분할' : '일괄'}
+          <span style={{ marginLeft: 6, textTransform: 'none', letterSpacing: 0 }}>
+            · {filledPct > 0 ? `체결 ${filledPct}%${avgEntry != null ? ` · 평균 ${fmtCur(pos.ticker, avgEntry)}` : ''}` : '아직 체결 없음'}
+          </span>
+        </div>
+        {entries.map((e, i) => {
           const dist    = cur != null ? diffPct(cur, e.price) : null
-          const entered = dist != null && dist <= 0
+          const entered = low != null && low <= e.price
           return (
             <div key={i} style={{
               display: 'flex', alignItems: 'center', gap: 10,
@@ -203,7 +218,7 @@ const PositionCard = memo(function PositionCard({
                     color:      entered ? 'var(--color-positive-dark)'   : 'var(--color-text-secondary)',
                     border: `0.5px solid ${entered ? '#1D9E7540' : 'var(--color-border-secondary)'}`,
                   }}>
-                    {entered ? `✓ 진입 (${dist.toFixed(1)}%)` : `대기 +${dist.toFixed(1)}%`}
+                    {entered ? '✓ 체결' : `대기 ${dist > 0 ? '+' : ''}${dist.toFixed(1)}%`}
                   </span>
                 )}
               </div>
@@ -337,8 +352,8 @@ export default function PositionsPage() {
   // 요약: 현재가를 받은 활성 포지션 기준
   const rows = active.map(pos => {
     const cur = prices[pos.ticker]?.price ?? null
-    const avgEntry = avgEntryOf(pos)
-    const ret = cur != null && avgEntry > 0 ? diffPct(avgEntry, cur) : null
+    const { avgEntry } = fillStateOf(pos, cur)
+    const ret = cur != null && avgEntry != null ? diffPct(avgEntry, cur) : null
     const toStop = cur != null ? diffPct(cur, pos.stopLoss) : null
     return { pos, cur, avgEntry, ret, toStop }
   })
@@ -369,7 +384,7 @@ export default function PositionsPage() {
                   label="평균 수익률"
                   value={avgRet != null ? `${signed(avgRet)}%` : '—'}
                   color={avgRet != null ? upDown(avgRet) : undefined}
-                  sub={priced.length ? `평균 진입가 대비 · ${priced.length}종목` : '시세 불러오는 중'}
+                  sub={priced.length ? `체결 평균가 대비 · ${priced.length}종목` : '체결된 포지션 없음'}
                 />
                 <Stat label="수익 / 손실" value={`${winners} / ${priced.length - winners}`} sub="종목 수" />
                 <Stat
@@ -417,7 +432,7 @@ export default function PositionsPage() {
                             <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{pos.ticker}</span>
                           </span>
                         </span>
-                        <span style={cell}>{avgEntry > 0 ? fmtCur(pos.ticker, avgEntry) : '—'}</span>
+                        <span style={cell}>{avgEntry != null ? fmtCur(pos.ticker, avgEntry) : '미체결'}</span>
                         <span style={cell}>{cur != null ? fmtCur(pos.ticker, cur) : '—'}</span>
                         <span style={{ ...cell, color: ret != null ? upDown(ret) : 'var(--color-text-secondary)' }}>
                           {ret != null ? `${signed(ret)}%` : '—'}

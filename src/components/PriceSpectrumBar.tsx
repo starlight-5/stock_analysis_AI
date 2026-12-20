@@ -15,12 +15,14 @@ function formatPrice(price: number, isKR: boolean): string {
 interface Props {
   stopLoss: number
   entries: { price: number }[]
+  /** 체결 기준 평균 진입가 (있으면 수익·손실 색 판단에 사용) */
+  avgEntry?: number | null
   currentPrice: number
   targets: { price: number }[]
   isKR: boolean
 }
 
-export default function PriceSpectrumBar({ stopLoss, entries, currentPrice, targets, isKR }: Props) {
+export default function PriceSpectrumBar({ stopLoss, entries, currentPrice, targets, isKR, avgEntry: filledAvg }: Props) {
   const firstTarget = targets[0]?.price
   const allPrices = [stopLoss, ...entries.map(e => e.price), currentPrice, ...(firstTarget ? [firstTarget] : [])]
   const rawMin = Math.min(...allPrices)
@@ -34,9 +36,9 @@ export default function PriceSpectrumBar({ stopLoss, entries, currentPrice, targ
 
   const curPct  = pct(currentPrice)
   const stopPct = pct(stopLoss)
-  const avgEntry = entries.length > 0
+  const avgEntry = filledAvg ?? (entries.length > 0
     ? entries.reduce((s, e) => s + e.price, 0) / entries.length
-    : currentPrice
+    : currentPrice)
   const isProfit = currentPrice > avgEntry
 
   const progressInRange = firstTarget && firstTarget > stopLoss
