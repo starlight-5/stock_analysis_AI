@@ -11,6 +11,8 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import type { Position } from '@/types/stock'
+import { fetchFromKoreaInvestment, fetchFromYahooFinance } from '@/lib/dataSource'
+import { fillStartDate, minLowFrom } from '@/lib/positionMath'
 
 type DbPosition = NonNullable<Awaited<ReturnType<typeof prisma.position.findFirst>>>
 
@@ -34,7 +36,23 @@ function toPosition(row: DbPosition): Position {
   }
 }
 
-export async function GET() {
+/**
+ * 등록 다음 거래일부터의 일봉 최저가 — 분할 진입 차수가 실제로 닿았는지(체결) 판단용.
+ * 조회 실패 시 null (화면은 현재가만으로 판단).
+ */
+async function barLowSince(ticker: string, registeredAt: Date): Promise<number | null> {
+  const isKR = /^\d{6}$/.test(ticker)
+  const start = fillStartDate(registeredAt, isKR)
+  const days = Math.ceil((Date.now() - registeredAt.getTime()) / 86400000) + 5
+  try {
+    const bars = isKR ? await fetchFromKoreaInvestment(ticker) : await fetchFromYahooFinance(ticker, days)
+    return minLowFrom(bars, start)
+  } catch {
+    return null
+  }
+}
+
+export async function GET(req: NextRequest) {
   const session = await getServerSession(authOptions)
   if (!session) return NextResponse.json({ error: '로그인 필요' }, { status: 401 })
 
@@ -42,8 +60,13 @@ export async function GET() {
     where: { userId: session.user.id, status: 'active' },
     orderBy: { registeredAt: 'desc' },
   })
+  const positions = rows.map(toPosition)
 
-  return NextResponse.json(rows.map(toPosition))
+  // 하단 메뉴의 개수 표시 등 가벼운 호출은 시세 조회 없이 반환. 포지션 화면만 ?withFills=1
+  if (req.nextUrl.searchParams.get('withFills') !== '1') return NextResponse.json(positions)
+
+  const lows = await Promise.all(rows.map((r) => barLowSince(r.ticker, r.registeredAt)))
+  return NextResponse.json(positions.map((p, i) => ({ ...p, barLowSinceEntry: lows[i] })))
 }
 
 export async function POST(req: NextRequest) {
