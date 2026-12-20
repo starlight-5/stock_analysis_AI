@@ -73,6 +73,8 @@ export interface StrategyEntry {
   price: number
   ratio: number    // 전체 매수 예정 금액 중 몇 % (0~100)
   reason: string
+  /** 진입가 후보 키 (src/lib/entryLevels.ts) — ma20, bbLower, close 등 */
+  level?: string
 }
 
 export interface StrategyResult {

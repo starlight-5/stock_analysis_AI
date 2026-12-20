@@ -112,6 +112,21 @@ model KisTokenCache {
 
 // ─── 일별 종목 추천 (섹터 기반 자동 전략 분석) ────────────────────
 
+/// 종목별 하루 고정 전략: 같은 거래일 종가(asOfDate) 기준으로는 재분석해도 이 전략을 보여준다.
+/// AI 가 만든 것만 저장 (규칙 기반 폴백·진입가 입력·보유 포지션 맞춤 분석은 저장 안 함).
+model StrategyDaily {
+  asOfDate  String // 일봉 기준일 (IndicatorSnapshot.asOfDate)
+  ticker    String
+  strategy  Json   // StrategyResult
+  snapshot  Json   // IndicatorSnapshot
+  signal    String
+  createdAt DateTime @default(now())
+
+  @@id([asOfDate, ticker])
+  @@index([ticker, asOfDate])
+  @@map("strategy_daily")
+}
+
 model DailyRecommendation {
   id          String   @id @default(cuid())
   date        String   // "2026-07-05" (KST 기준)

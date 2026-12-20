@@ -71,6 +71,8 @@ export default function StockDetailPage() {
   const [fromCache, setFromCache]       = useState(false)
   const [fromDB, setFromDB]             = useState(false)
   const [fromRecommendation, setFromRecommendation] = useState(false)
+  const [fixedAsOf, setFixedAsOf]       = useState<string | null>(null)
+  const [previous, setPrevious]         = useState<StrategyResult | null>(null)
   const [isGeminiAnalysis, setIsGemini] = useState(false)
 
   // ── 실시간 현재가 (5분 tick 동기화) ────────────────────────────
@@ -105,7 +107,7 @@ export default function StockDetailPage() {
       .finally(() => setLoadingData(false))
   }, [ticker])
 
-  const runAnalyze = useCallback(async (force = false, entryPrice?: number) => {
+  const runAnalyze = useCallback(async (force = false, entryPrice?: number, override = false) => {
     setAnalyzing(true)
     setIsGemini(force)
     setAnalyzeError(null)
@@ -114,7 +116,7 @@ export default function StockDetailPage() {
       const res = await fetch('/api/strategy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ticker, forceRefresh: force, entryPrice, preferSource }),
+        body: JSON.stringify({ ticker, forceRefresh: force, entryPrice, preferSource, override }),
       })
       const data = await res.json()
       if (data.error) throw new Error(data.error)
@@ -126,6 +128,8 @@ export default function StockDetailPage() {
       setFromCache(!!data.fromCache)
       setFromDB(!!data.fromDB)
       setFromRecommendation(!!data.fromRecommendation)
+      setFixedAsOf(data.fromDaily ? data.fixedAsOf ?? null : null)
+      setPrevious(data.previous ?? null)
     } catch (e: any) {
       setAnalyzeError(`분석에 실패했습니다: ${e.message}`)
     } finally {
@@ -142,6 +146,9 @@ export default function StockDetailPage() {
   // 버튼 클릭 → 항상 Gemini 재분석 (force=true)
   const handleAnalyze = useCallback((ep?: number) => {
     runAnalyze(true, ep)
+  }, [runAnalyze])
+  const handleRegenerate = useCallback(() => {
+    runAnalyze(true, undefined, true)
   }, [runAnalyze])
 
   const buyEntries = strategy?.buyStrategy.entries.map((e, i) => ({
@@ -321,6 +328,9 @@ export default function StockDetailPage() {
               livePrice={livePrice?.price ?? null}
               liveExt={livePrice?.ext ?? null}
               onAnalyze={handleAnalyze}
+              fixedAsOf={fixedAsOf}
+              previous={previous}
+              onRegenerate={handleRegenerate}
             />
           </div>
         </div>

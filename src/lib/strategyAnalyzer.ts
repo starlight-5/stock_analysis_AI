@@ -7,6 +7,7 @@ import { calcIndicators, getSnapshot } from '@/lib/indicators'
 import { fetchLivePrice } from '@/lib/livePrice'
 import { generateText, isLlmConfigured } from '@/lib/llm'
 import { capStopBelowEntries, normalizeRatios } from '@/lib/positionMath'
+import { entryLevels, snapEntries } from '@/lib/entryLevels'
 import type { StrategyResult, IndicatorSnapshot } from '@/types/stock'
 
 function todayKST(): string {
@@ -138,6 +139,8 @@ export function buildPrompt(
       : ''
 
   const priceUnit = isKR ? '원 단위 정수' : 'USD 소수점 2자리 숫자'
+  const levels = entryLevels(snap, (v) => (isKR ? Math.round(v) : Math.round(v * 100) / 100))
+  const levelsBlock = levels.map((l) => `- ${l.key}: ${l.label} ${fmtPrice(l.price)}`).join('\n')
   const currentPrice = livePrice ?? snap.close
   const priceLabel = livePrice != null ? '(실시간)' : `(${snap.asOfDate} 종가 — 실시간 시세 조회 실패로 대체)`
 
@@ -238,6 +241,11 @@ ${newsSection}
 ## 실적 발표 데이터 (Yahoo Finance)
 ${earningsSection}
 ${volatilityBlock}
+## 진입 가격 후보 (${snap.asOfDate} 종가 기준 지지 가격대 — entries는 반드시 이 중에서만 고를 것)
+${levelsBlock}
+- 각 entry의 "level"에 후보 key를 쓰고, price는 그 후보 가격을 그대로 쓸 것 (임의 가격·현재가 대비 % 가격 금지)
+- 같은 후보를 두 번 쓰지 말 것. 현재가가 후보보다 낮아도 후보 가격을 바꾸지 말 것
+
 ## 출력 형식 (반드시 순수 JSON만 — 마크다운 코드블록 없이)
 {
   "signal": "strong_buy | buy | watch | sell | strong_sell 중 하나",
@@ -245,7 +253,7 @@ ${volatilityBlock}
   "buyStrategy": {
     "type": "lump 또는 split",
     "entries": [
-      { "price": ${priceUnit}, "ratio": 비중(0-100), "reason": "기술적 근거 또는 뉴스 근거" }
+      { "level": "위 진입 가격 후보의 key", "price": ${priceUnit}, "ratio": 비중(0-100), "reason": "기술적 근거 또는 뉴스 근거" }
     ],
     "stopLoss": ${priceUnit},
     "stopLossReason": "구체적 손절 근거"
@@ -299,7 +307,7 @@ ${volatilityBlock}
 10. 목표가 일관성:
     - strong_buy/buy: 모든 targets price > 현재가 ${fmtPrice(currentPrice)}
     - sell/strong_sell: targets는 빈 배열([])로 작성 가능
-11. 분할 매수 간격: split 시 각 entries 진입가 간격 최소 2% 이상 차이 (예: 1차 ${fmtPrice(currentPrice)} → 2차는 최소 ${fmtPrice(currentPrice != null ? currentPrice * 0.98 : null)} 이하)
+11. 분할 매수 간격: split 시 서로 다른 후보를 고르되, 가능하면 진입가 간격이 2% 이상 나도록 고를 것
 12. 진입가 vs 손절선 일관성 (반드시 준수):
     - 모든 entries의 price는 반드시 stopLoss보다 높아야 함
     - 진입가 ≤ 손절선인 경우는 "매수 즉시 손절" 이므로 절대 금지
@@ -319,7 +327,8 @@ ${volatilityBlock}
 
 // ─── Gemini 응답 파서 ────────────────────────────────────────────
 
-export function parseStrategyResponse(raw: string, ticker: string): StrategyResult {
+/** snap 을 주면 진입가를 그날 지지 가격대 후보(entryLevels)에 맞춘다. */
+export function parseStrategyResponse(raw: string, ticker: string, snap?: IndicatorSnapshot): StrategyResult {
   const isKR = /^\d{6}$/.test(ticker)
 
   const sanitizePrice = (v: any): number => {
@@ -359,10 +368,17 @@ export function parseStrategyResponse(raw: string, ticker: string): StrategyResu
     buyStrategy: (() => {
       const stopLoss = sanitizePrice(parsed.buyStrategy?.stopLoss)
       // 손절선 이하 진입가는 버리고(매수 즉시 손절), 남은 비중을 합 100으로 다시 맞춘다
-      const entries = normalizeRatios<StrategyResult['buyStrategy']['entries'][number]>((parsed.buyStrategy?.entries ?? [])
-        .map((e: any) => ({ ...e, price: sanitizePrice(e.price), ratio: Number(e.ratio), reason: String(e.reason ?? '') }))
-        .filter((e: any) => e.price > 0 && e.price > stopLoss)
-        .sort((a: any, b: any) => b.price - a.price))
+      type Entry = StrategyResult['buyStrategy']['entries'][number]
+      const rawEntries: Entry[] = (parsed.buyStrategy?.entries ?? [])
+        .map((e: any) => ({
+          price: sanitizePrice(e.price), ratio: Number(e.ratio) || 0, reason: String(e.reason ?? ''),
+          ...(typeof e.level === 'string' ? { level: e.level } : {}),
+        }))
+        .filter((e: Entry) => e.price > 0)
+      const levels = snap ? entryLevels(snap, (v) => sanitizePrice(v)) : []
+      const entries = normalizeRatios<Entry>(snapEntries(rawEntries, levels)
+        .filter((e) => e.price > stopLoss)
+        .sort((a, b) => b.price - a.price))
       return {
         type: parsed.buyStrategy?.type ?? 'split',
         entries,
@@ -532,6 +548,9 @@ export function generateRuleBasedStrategy(ticker: string, snap: IndicatorSnapsho
     ]
   }
 
+  // 진입가는 AI 와 같은 지지 가격대 후보에 맞춘다
+  entries = normalizeRatios(snapEntries(entries, entryLevels(snap, r)))
+
   // 지지선을 볼린저 하단으로 잡은 경우(현재가 < BB 하단) 손절선이 진입가보다 위로 갈 수 있다.
   // AI 응답과 같은 규칙으로 맞춘다: 손절선은 가장 낮은 진입가보다 1% 이상 아래.
   const capped = capStopBelowEntries(entries, stopLoss, r)
@@ -585,7 +604,7 @@ export async function runStrategyAnalysis(ticker: string): Promise<AnalysisResul
     })
 
     return {
-      strategy: parseStrategyResponse(rawText, ticker),
+      strategy: parseStrategyResponse(rawText, ticker, snap),
       snapshot: snap,
       source,
       barsCount: bars.length,
