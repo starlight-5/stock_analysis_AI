@@ -21,6 +21,7 @@ import { pickCandidates, predictAll } from './predict'
 import { tripleBarrier } from './outcome'
 import { scorecard, type ScoreRow } from './scorecard'
 import { sendMail, type MailData } from './mail'
+import { decideAll, VERDICT_VERSION } from './verdict'
 
 const WINDOW_DAYS = 700          // Tiingo 에서 받는 창 (달력일) — 피처·공통 자료·결과 확인에 충분
 const TIINGO_PER_HOUR = 45       // 무료 50회에서 여유
@@ -84,6 +85,7 @@ export async function runDaily(opts: { now?: Date; budgetMs?: number; date?: str
       step = 'mail'
     }
     if (step === 'mail') {
+      await stepVerdicts(date, say)
       await stepOutcomes(date, say)
       const m = await stepMail(date, progress, say)
       step = 'done'
@@ -271,6 +273,22 @@ function summaryData(date: string, ticker: string, d: Awaited<ReturnType<typeof 
   }
 }
 
+// ── 진입 판단 ────────────────────────────────────────────────────────
+export async function stepVerdicts(date: string, say: (s: string) => void) {
+  const [preds, sums] = await Promise.all([
+    prisma.mlPrediction.findMany({ where: { date }, select: { ticker: true, pUp: true, hold: true, holdReason: true, adxRule: true } }),
+    prisma.mlDebateSummary.findMany({ where: { date }, select: { ticker: true, score: true } }),
+  ])
+  const sm = new Map(sums.map((s) => [s.ticker, s.score]))
+  const out = decideAll(preds.map((p) => ({ ...p, score: sm.get(p.ticker) ?? null })))
+  await prisma.$transaction(out.map((v) => prisma.mlPrediction.update({
+    where: { date_ticker: { date, ticker: v.ticker } },
+    data: { verdict: v.verdict, verdictReasons: v.reasons, verdictVersion: VERDICT_VERSION },
+  })))
+  const enters = out.filter((v) => v.verdict === 'enter').map((v) => v.ticker)
+  say(`진입 판단: 지금 진입 ${enters.length}종목${enters.length ? ' (' + enters.join(' ') + ')' : ''}`)
+}
+
 // ── 결과 확정 ────────────────────────────────────────────────────────
 export async function stepOutcomes(date: string, say: (s: string) => void) {
   const pending = await prisma.mlPrediction.findMany({
@@ -310,7 +328,7 @@ export async function stepOutcomes(date: string, say: (s: string) => void) {
 export async function loadScoreRows(): Promise<ScoreRow[]> {
   const [outs, preds, cands, sums] = await Promise.all([
     prisma.mlOutcome.findMany(),
-    prisma.mlPrediction.findMany({ select: { date: true, ticker: true, adxRule: true } }),
+    prisma.mlPrediction.findMany({ select: { date: true, ticker: true, adxRule: true, verdict: true } }),
     prisma.mlCandidate.findMany(),
     prisma.mlDebateSummary.findMany({ select: { date: true, ticker: true, score: true } }),
   ])
@@ -321,6 +339,7 @@ export async function loadScoreRows(): Promise<ScoreRow[]> {
   return outs.map((o) => ({
     date: o.date, ticker: o.ticker, label: o.label, exitReturn: o.exitReturn,
     source: cm.get(k(o))?.source ?? null, score: sm.get(k(o))?.score ?? null, adxRule: pm.get(k(o))?.adxRule ?? false,
+    verdict: pm.get(k(o))?.verdict ?? null,
   }))
 }
 
@@ -345,6 +364,8 @@ export async function buildMail(date: string, notes: string[] = []): Promise<Mai
       }
     }),
     holds: preds.filter((x) => x.hold).map((x) => ({ ticker: x.ticker, reason: x.holdReason ?? '' })),
+    enters: preds.filter((x) => x.verdict === 'enter').sort((a, b) => b.pUp - a.pUp)
+      .map((x) => ({ ticker: x.ticker, reasons: (x.verdictReasons as string[] | null) ?? [] })),
     scorecard: scorecard(await loadScoreRows()),
     notes,
     adminUrl: base ? `${base.replace(/\/$/, '')}/admin/ml?date=${date}` : null,

@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import type { StrategyResult, IndicatorSnapshot, HoldingGuide } from '@/types/stock'
 import PriceSpectrumBar from './PriceSpectrumBar'
+import EntryVerdict from './EntryVerdict'
 
 const SIGNAL_META = {
   strong_buy:  { label: '강력 매수', bg: '#E1F5EE', color: '#085041', border: 'var(--color-positive-dark)' },
@@ -357,6 +358,9 @@ export default function StrategyPanel({
               Gemini API 미연결 — 규칙 기반 자동 분석 결과입니다
             </div>
           )}
+
+          {/* 진입 판단 (관리자, 미국 113종목) */}
+          <EntryVerdict ticker={ticker} strategy={strategy} price={livePrice ?? snapshot?.close ?? null} fmt={(v) => formatPrice(v, isKR)} />
 
           {/* 시그널 + 배지 */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>

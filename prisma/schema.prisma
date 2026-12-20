@@ -235,6 +235,10 @@ model MlPrediction {
   adxRule      Boolean
   close        Float
   atr          Float
+  /// 진입 판단 enter | wait | avoid (메일 직전에 매김, src/lib/pipeline/verdict.ts)
+  verdict        String?
+  verdictReasons Json?
+  verdictVersion String?
   createdAt    DateTime @default(now())
 
   @@id([date, ticker])

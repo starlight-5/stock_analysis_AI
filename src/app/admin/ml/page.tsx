@@ -8,10 +8,11 @@ import { Suspense, useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import AdminGuard from '@/components/AdminGuard'
 import { Card, PageShell, Stat } from '@/components/ui'
+import { VERDICT_LABEL, type Verdict } from '@/lib/pipeline/verdict'
 
 type Run = { date: string; status: string; step: string; startedAt: string; finishedAt: string | null; mailSentAt: string | null }
 type Line = { key: string; name: string; n: number; hitRate: number | null; avgReturn: number | null }
-type Pred = { ticker: string; pUp: number; pFlat: number; pDown: number; hold: boolean; holdReason: string | null; adxRule: boolean }
+type Pred = { ticker: string; pUp: number; pFlat: number; pDown: number; hold: boolean; holdReason: string | null; adxRule: boolean; verdict?: string | null }
 type Cand = { ticker: string; source: string; rank: number }
 type Summary = {
   ticker: string; score: number; model: string; hallucinationRate: number; numbersTotal: number; numbersUnsupported: number
@@ -176,12 +177,12 @@ function MlDaily() {
           {day && day.predictions.length > 0 && (
             <Card title="딥러닝 예측 상위 15" action="10거래일 안에 목표가가 먼저 닿을 확률 (참고)">
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                <thead><tr><th style={th}>종목</th><th style={th}>상승</th><th style={th}>시간 초과</th><th style={th}>하락</th><th style={th}>ADX 규칙</th><th style={th}>결과</th></tr></thead>
+                <thead><tr><th style={th}>종목</th><th style={th}>상승</th><th style={th}>시간 초과</th><th style={th}>하락</th><th style={th}>ADX 규칙</th><th style={th}>진입 판단</th><th style={th}>결과</th></tr></thead>
                 <tbody>{day.predictions.filter((p) => !p.hold).slice(0, 15).map((p) => {
                   const o = outc.get(p.ticker)
                   return (
                     <tr key={p.ticker}><td style={{ ...td, fontWeight: 600 }}>{p.ticker}</td><td style={td}>{pct(p.pUp)}</td><td style={td}>{pct(p.pFlat)}</td>
-                      <td style={td}>{pct(p.pDown)}</td><td style={td}>{p.adxRule ? '해당' : ''}</td><td style={td}>{o ? LABEL[o.label] : '대기'}</td></tr>
+                      <td style={td}>{pct(p.pDown)}</td><td style={td}>{p.adxRule ? '해당' : ''}</td><td style={{ ...td, fontWeight: p.verdict === 'enter' ? 700 : 400 }}>{p.verdict ? VERDICT_LABEL[p.verdict as Verdict] : '—'}</td><td style={td}>{o ? LABEL[o.label] : '대기'}</td></tr>
                   )
                 })}</tbody>
               </table>
