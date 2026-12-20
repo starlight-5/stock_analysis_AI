@@ -3,7 +3,8 @@ import { addDays, easternNow, seededRandom, tradeDate } from './dates'
 import { macroAsOf, valuation, type PriceLike } from './assemble'
 import { tripleBarrier } from './outcome'
 import { pickCandidates, type Prediction } from './predict'
-import { scorecard } from './scorecard'
+import { scorecard, wilson, COST, type ScoreRow } from './scorecard'
+import { judge } from './forwardTest'
 import { mailHtml } from './mail'
 
 describe('거래일 계산', () => {
@@ -77,7 +78,38 @@ describe('후보·성적표·메일', () => {
       { date: 'd', ticker: 'B', label: -1, exitReturn: -0.02, source: 'random', score: -2, adxRule: true },
     ])
     expect(s.find((x) => x.key === 'both')).toMatchObject({ n: 1, hitRate: 1 })
-    expect(s.find((x) => x.key === 'all')).toMatchObject({ n: 2, hitRate: 0.5, avgReturn: 0.01 })
+    expect(s.find((x) => x.key === 'all')).toMatchObject({ n: 2, hitRate: 0.5, avgReturn: 0.01, days: 1 })
+    expect(s.find((x) => x.key === 'random')).toMatchObject({ n: 1, hitRate: 0 })
+  })
+  it('성적표: 같은 날 기준선 대비 초과, 비용, 신뢰구간', () => {
+    const rows: ScoreRow[] = [
+      // d1: 전체 목표 먼저 1/4, A 는 목표
+      { date: 'd1', ticker: 'A', label: 1, exitReturn: 0.04, source: 'dl_top', score: 1, adxRule: false, verdict: 'enter' },
+      { date: 'd1', ticker: 'B', label: -1, exitReturn: -0.02, source: null, score: null, adxRule: false },
+      { date: 'd1', ticker: 'C', label: 0, exitReturn: 0, source: null, score: null, adxRule: false },
+      { date: 'd1', ticker: 'SPY', label: 0, exitReturn: 0.01, source: null, score: null, adxRule: false },
+      // d2: 전체 목표 먼저 2/2, A 도 목표 → 초과 0
+      { date: 'd2', ticker: 'A', label: 1, exitReturn: 0.05, source: 'dl_top', score: 1, adxRule: false, verdict: 'enter' },
+      { date: 'd2', ticker: 'B', label: 1, exitReturn: 0.03, source: null, score: null, adxRule: false },
+    ]
+    const s = scorecard(rows)
+    const e = s.find((x) => x.key === 'verdict_enter')!
+    expect(e).toMatchObject({ n: 2, days: 2, hitRate: 1 })
+    expect(e.excessHit).toBeCloseTo((0.75 + 0) / 2)
+    expect(e.netReturn).toBeCloseTo(0.045 - COST)
+    expect(s.find((x) => x.key === 'spy')).toMatchObject({ n: 1 })
+    expect(judge(e, s.find((x) => x.key === 'spy'))).toBe('표본 부족')
+    const [lo, hi] = wilson(36, 100)!
+    expect(lo).toBeCloseTo(0.27, 2); expect(hi).toBeCloseTo(0.457, 2)
+    expect(wilson(0, 0)).toBeNull()
+  })
+  it('판정: 60일 이상이면 우위/차이 없음/열위', () => {
+    const base = { key: 'x', name: 'x', n: 200, days: 60, hitRate: 0.4, ci: null, avgReturn: 0.01, netReturn: 0.008, excessHit: 0, excessReturn: 0 }
+    const spy = { ...base, key: 'spy', netReturn: 0.002 }
+    expect(judge({ ...base, excessHit: 0.05, excessReturn: 0.01 }, spy)).toBe('우위')
+    expect(judge({ ...base, excessHit: 0.01, excessReturn: 0 }, spy)).toBe('차이 없음')
+    expect(judge({ ...base, excessHit: -0.01, excessReturn: 0 }, spy)).toBe('열위')
+    expect(judge({ ...base, key: 'all', excessHit: 0, excessReturn: 0 }, spy)).toBeNull()
   })
   it('메일 본문은 HTML 을 이스케이프한다', () => {
     const h = mailHtml({ date: '2026-12-18', candidates: [{ ticker: 'A', source: 'dl_top', pUp: 0.3, score: 2, summary: '<b>x</b>', hallucinationRate: 0 }], holds: [], scorecard: [], notes: [], adminUrl: null })
