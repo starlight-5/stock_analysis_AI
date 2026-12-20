@@ -33,5 +33,19 @@ export async function GET(req: NextRequest) {
     prisma.mlAgentOpinion.findMany({ where: { date }, orderBy: [{ ticker: 'asc' }, { round: 'asc' }, { analyst: 'asc' }] }),
     prisma.mlOutcome.findMany({ where: { date } }),
   ])
-  return NextResponse.json({ run, predictions, candidates, summaries, opinions, outcomes })
+  // 화면용 시세: SPY 60일 캔들(배경) + 후보·상위 15·지금 진입 종목의 30거래일 종가(스파크라인)
+  const top = predictions.filter((p) => !p.hold).slice(0, 15).map((p) => p.ticker)
+  const enters = predictions.filter((p) => p.verdict === 'enter').map((p) => p.ticker)
+  const tickers = [...new Set(['SPY', ...candidates.map((c) => c.ticker), ...top, ...enters])]
+  const from = new Date(Date.parse(`${date}T00:00:00Z`) - 100 * 86400000).toISOString().slice(0, 10)
+  const rows = await prisma.mlPrice.findMany({
+    where: { ticker: { in: tickers }, date: { gte: from, lte: date } },
+    select: { ticker: true, date: true, open: true, high: true, low: true, close: true },
+    orderBy: [{ ticker: 'asc' }, { date: 'asc' }],
+  })
+  const spark: Record<string, number[]> = {}
+  for (const r of rows) (spark[r.ticker] ??= []).push(r.close)
+  for (const t of Object.keys(spark)) spark[t] = spark[t].slice(-30)
+  const spy = rows.filter((r) => r.ticker === 'SPY').slice(-60).map(({ date: d, open, high, low, close }) => ({ d, o: open, h: high, l: low, c: close }))
+  return NextResponse.json({ run, predictions, candidates, summaries, opinions, outcomes, spark, spy })
 }
