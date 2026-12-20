@@ -12,6 +12,7 @@ const nextConfig = {
       './ml/artifacts/norm_v1_m2.json',
       './node_modules/onnxruntime-web/dist/ort.node.min.mjs',
       './node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm',
+      './node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs', // wasm 로더 (빠지면 'no available backend')
     ],
     '/api/admin/ml/**': [
       './ml/artifacts/*_v1_m2.onnx',
@@ -19,6 +20,7 @@ const nextConfig = {
       './ml/artifacts/golden_v1_m2.json',
       './node_modules/onnxruntime-web/dist/ort.node.min.mjs',
       './node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm',
+      './node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs', // wasm 로더 (빠지면 'no available backend')
     ],
   },
 }
