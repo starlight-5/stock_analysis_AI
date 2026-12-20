@@ -10,6 +10,8 @@ export interface MailData {
   date: string
   candidates: MailCandidate[]
   holds: { ticker: string; reason: string }[]
+  /** 진입 판단 '지금 진입' 종목과 근거 */
+  enters?: { ticker: string; reasons: string[] }[]
   scorecard: ScoreLine[]
   notes: string[]
   adminUrl: string | null
@@ -42,6 +44,10 @@ export function mailHtml(d: MailData): string {
     <td style="${td}">${pct(s.hitRate)}</td><td style="${td}">${signedPct(s.avgReturn)}</td></tr>`).join('')
   const holdList = d.holds.map((h) => esc(h.ticker) + ' — ' + esc(h.reason)).join('; ')
   const holds = d.holds.length ? `<p style="font-size:13px"><b>판단 보류</b> (모델 입력이 학습 범위 밖): ${holdList}</p>` : ''
+  const enterList = (d.enters ?? []).map((e) => `<li><b>${esc(e.ticker)}</b> — ${e.reasons.map(esc).join(' · ')}</li>`).join('')
+  const enters = `<h3 style="font-size:15px;margin-top:20px">지금 진입 판단 (${(d.enters ?? []).length}종목)</h3>` +
+    (enterList ? `<ul style="font-size:13px;padding-left:18px">${enterList}</ul>` : '<p style="font-size:13px;color:#666">오늘은 조건을 모두 갖춘 종목이 없습니다.</p>') +
+    '<p style="font-size:12px;color:#666">상승 확률 상위 20% + (토론 찬성 또는 ADX 상승 추세) + 토론 반대 없음. 종가 기준 판단이며, 장중에는 1차 진입가 근처인지 종목 화면에서 확인하세요.</p>'
   const notes = d.notes.length ? `<p style="font-size:12px;color:#a60">${d.notes.map(esc).join('<br>')}</p>` : ''
   const link = d.adminUrl ? `<p><a href="${esc(d.adminUrl)}">관리자 화면에서 토론 전문 보기</a></p>` : ''
   return `<div style="font-family:-apple-system,'Malgun Gothic',sans-serif;max-width:760px">
@@ -51,6 +57,7 @@ export function mailHtml(d: MailData): string {
   토론 점수는 가상 분석가 4명의 2라운드 입장 합(−20~+20)이며 실제 인물의 의견이 아니다. 투자 권유가 아니다.</p>
   <table style="border-collapse:collapse;width:100%"><tr><th style="${th}">종목</th><th style="${th}">선정</th><th style="${th}">상승 확률</th>
   <th style="${th}">토론 점수</th><th style="${th}">환각률</th><th style="${th}">사회자 요약</th></tr>${rows}</table>
+  ${enters}
   ${holds}
   <h3 style="font-size:15px;margin-top:20px">성적표 (결과 확정분 누적)</h3>
   <table style="border-collapse:collapse"><tr><th style="${th}">비교 대상</th><th style="${th}">건수</th><th style="${th}">목표가 먼저</th><th style="${th}">평균 수익률</th></tr>${sc}</table>
