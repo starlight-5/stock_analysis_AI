@@ -1,6 +1,6 @@
 'use client'
 /**
- * 관리자 전용: 타점 — 딥러닝 예측 × 가상 분석가 토론 × 진입 판단 일일 기록.
+ * 관리자 전용: 종합 분석 — 딥러닝 예측 × 가상 분석가 토론 × 진입 판단 일일 기록.
  *
  *   위    : 실행 날짜 탭, 오늘의 결론 한 문장, 지금 진입 / 대기 / 비추천 비율 띠
  *   가운데: 결정 표 — 토론한 종목과 지금 진입 종목을 한 줄씩. 줄을 누르면 그 자리에서
@@ -177,7 +177,7 @@ function MlDaily() {
       <div className="mlb-wrap">
         {/* ── 날짜 탭 ── */}
         <div className="mlb-top">
-          <b>타점, 관리자 전용</b>
+          <b>종합 분석, 관리자 전용</b>
           <nav className="mlb-dates" aria-label="실행 날짜">
             {listState === 'loading' && <span className="mlb-dim">불러오는 중</span>}
             {listState === 'error' && <span className="mlb-dim">날짜 목록을 불러오지 못했습니다</span>}
@@ -249,7 +249,7 @@ function MlDaily() {
                 const r2 = ANALYSTS.map(([a]) => (day.opinions ?? []).find((x) => x.ticker === p.ticker && x.analyst === a && x.round === 2))
                 const why = s?.moderator.summary ?? (p.verdictReasons ?? []).join(', ')
                 const src = !c ? '토론 없이 추세로 진입'
-                  : c.source === 'dl_top' ? `딥러닝 ${c.rank}위로 토론` : c.source === 'discover' ? '발굴 추천으로 토론' : '무작위 표본으로 토론'
+                  : c.source === 'dl_top' ? `딥러닝 ${c.rank}위로 토론` : c.source === 'discover' ? '기술적 분석 추천으로 토론' : '무작위 표본으로 토론'
                 return (
                   <div key={p.ticker} className="mlb-item">
                     <button type="button" className="mlb-tr" aria-expanded={isOpen} aria-controls={`mlb-ex-${p.ticker}`} onClick={() => toggle(p.ticker)}>
@@ -329,11 +329,11 @@ function MlDaily() {
               </div>
             </section>
 
-            {/* ── 오늘 발굴 종목 ── */}
+            {/* ── 기술적 분석 추천 종목 ── */}
             {(discRows.length > 0 || discOut.length > 0) && (
               <section className="mlb-all" aria-labelledby="mlb-disc-h">
                 <h3 id="mlb-disc-h" className="mlb-disc-h">
-                  발굴 추천 미국 종목{prog.discoverDate ? <small> {prog.discoverDate} 추천 기준</small> : null}
+                  기술적 분석 추천 미국 종목{prog.discoverDate ? <small> {prog.discoverDate} 추천 기준</small> : null}
                 </h3>
                 {discRows.length > 0 && (
                   <div className="mlb-scroll">

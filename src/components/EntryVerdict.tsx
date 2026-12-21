@@ -55,7 +55,7 @@ export default function EntryVerdict({ ticker, strategy, price, fmt }: Readonly<
           {v.reasons.slice(0, 4).map((r) => <li key={r}>{r}</li>)}
         </ul>
         <div style={{ marginTop: 4, fontSize: 11, color: 'var(--color-text-faint)' }}>
-          참고용 규칙 판단이며 투자 권유가 아닙니다. 적중률은 타점 화면의 성적표에서 확인합니다.
+          참고용 규칙 판단이며 투자 권유가 아닙니다. 적중률은 종합 분석 화면의 성적표에서 확인합니다.
         </div>
       </div>
     </div>
