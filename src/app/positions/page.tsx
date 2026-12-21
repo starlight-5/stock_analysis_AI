@@ -145,7 +145,7 @@ export default function PositionsPage() {
           <Sheet style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--color-text-secondary)', fontSize: 14 }}>
             {tab === 'active'
               ? <>종목 화면에서 계획을 확인하고 <b style={{ color: 'var(--color-text-primary)' }}>이 계획으로 포지션 등록</b>을 누르면 여기서 따라갑니다.
-                  <div style={{ marginTop: 16 }}><Btn onClick={() => router.push('/recommendations')}>발굴에서 종목 찾기</Btn></div></>
+                  <div style={{ marginTop: 16 }}><Btn onClick={() => router.push('/recommendations')}>기술적 분석에서 종목 찾기</Btn></div></>
               : '종료한 포지션이 없습니다.'}
           </Sheet>
         ) : (

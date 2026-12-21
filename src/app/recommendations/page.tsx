@@ -1,6 +1,6 @@
 'use client'
 /**
- * 발굴 — 오늘의 추천 · 거래대금 순위 · 뜨는 섹터를 한 화면 세 탭으로 모은다.
+ * 기술적 분석 — 오늘의 추천 · 거래대금 순위 · 뜨는 섹터를 한 화면 세 탭으로 모은다.
  * 추천은 섹터별 묶음, 종목마다 한 줄(신호 · 요약 · 진입/목표/손절).
  */
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'

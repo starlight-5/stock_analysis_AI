@@ -35,10 +35,10 @@ export default function AppNav() {
 
   const tabs: Tab[] = [
     { path: '/', label: '오늘' },
-    { path: '/recommendations', label: '발굴' },
+    { path: '/recommendations', label: '기술적 분석' },
     { path: '/positions', label: '포지션', badge: activeCount || undefined },
     ...(isAdmin ? [
-      { path: '/admin/ml', label: '타점' },
+      { path: '/admin/ml', label: '종합 분석' },
       { path: '/admin', label: '관리' },
     ] : []),
   ]
@@ -144,7 +144,7 @@ export default function AppNav() {
               onClick={() => router.push(t.path)}
               aria-current={on ? 'page' : undefined}
               style={{
-                flex: 1, background: 'none', border: 'none', cursor: 'pointer', fontSize: 12,
+                flex: 1, whiteSpace: 'nowrap', background: 'none', border: 'none', cursor: 'pointer', fontSize: 12,
                 fontWeight: on ? 700 : 500, color: on ? 'var(--color-text-primary)' : 'var(--color-text-secondary)',
                 borderTop: on ? '2px solid var(--color-accent-primary)' : '2px solid transparent',
               }}

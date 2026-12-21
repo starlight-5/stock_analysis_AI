@@ -178,7 +178,7 @@ export default function AdminPage() {
       actions={<button onClick={() => router.push('/admin/ml')} style={{
         fontSize: 13, fontWeight: 500, padding: '8px 14px', borderRadius: 8, cursor: 'pointer',
         border: '1px solid var(--color-border-secondary)', background: 'var(--color-background-secondary)', color: 'var(--color-text-primary)',
-      }}>타점·토론 기록</button>}
+      }}>종합 분석·토론 기록</button>}
     >
       {pending.length > 0 && (
         <section style={sheet}>
