@@ -17,7 +17,7 @@ import { ALL_TICKERS, isEtf } from './universe'
 import { addDays, easternNow, tradeDate } from './dates'
 import { fetchWindow, RateLimited } from './tiingo'
 import { assembleInput, type FundRow, type MacroRow, type PriceLike } from './assemble'
-import { pickCandidates, predictAll } from './predict'
+import { pickCandidates, pickDiscover, predictAll } from './predict'
 import { tripleBarrier } from './outcome'
 import { scorecard, type ScoreRow } from './scorecard'
 import { sendMail, type MailData } from './mail'
@@ -28,6 +28,9 @@ const TIINGO_PER_HOUR = 45       // 무료 50회에서 여유
 const DEBATE_GAP_MS = 40_000     // 토론 1번 = 호출 9번, 분당 15회 한도
 const DEBATE_RESERVE_MS = 75_000 // 토론 하나를 시작하려면 남아 있어야 할 시간
 const MAX_DEBATE_FAILS = 2
+const SOURCE_ORDER: Record<string, number> = { dl_top: 0, random: 1, discover: 2 }
+const bySource = <T extends { source: string; rank: number }>(a: T, b: T) =>
+  (SOURCE_ORDER[a.source] ?? 9) - (SOURCE_ORDER[b.source] ?? 9) || a.rank - b.rank
 
 interface Progress {
   tiingoCalls?: string[]
@@ -37,6 +40,10 @@ interface Progress {
   debateFail?: Record<string, number>
   lastDebateAt?: string
   mailError?: string
+  /** 그날 발굴 추천 미국 종목 — 모델 대상(113종목) 안 / 밖 */
+  discover?: string[]
+  discoverOut?: string[]
+  discoverDate?: string
 }
 
 export interface RunResult { date: string; status: string; step: string; log: string[]; elapsedMs: number }
@@ -204,7 +211,10 @@ async function stepPredict(date: string, p: Progress, say: (s: string) => void) 
   p.skipped = skipped
   await prisma.mlPrediction.deleteMany({ where: { date } })
   await prisma.mlPrediction.createMany({ data: predictions })
-  const cands = pickCandidates(predictions, date)
+  const base = pickCandidates(predictions, date)
+  const disc = await discoverTickers(date)
+  p.discover = disc.inside; p.discoverOut = disc.outside; p.discoverDate = disc.recDate ?? undefined
+  const cands = [...base, ...pickDiscover(predictions, disc.inside, base.map((c) => c.ticker))]
   await prisma.mlCandidate.deleteMany({ where: { date } })
   await prisma.mlCandidate.createMany({ data: cands.map((c) => ({ ...c, date })) })
   const holds = predictions.filter((x) => x.hold).map((x) => x.ticker)
@@ -212,9 +222,29 @@ async function stepPredict(date: string, p: Progress, say: (s: string) => void) 
   say(`예측 ${predictions.length}종목 (창 부족 ${skipped.length}, 판단 보류 ${holds.length}${holdList}) → 후보 ${cands.map((c) => c.ticker).join(' ')}`)
 }
 
+// ── 발굴 종목 ────────────────────────────────────────────────────────
+/**
+ * 예측일 다음 날(KST) 아침까지 만들어진 가장 최근 오늘의 추천에서 미국 종목을 고른다.
+ * 추천은 KST 06~08시에 생성되고, 예측 단계는 그 뒤(가격을 다 받은 뒤)에 돈다.
+ */
+async function discoverTickers(date: string): Promise<{ inside: string[]; outside: string[]; recDate: string | null }> {
+  const until = addDays(date, 1)
+  const latest = await prisma.dailyRecommendation.findFirst({
+    // 추천 생성이 멈춘 날에 오래된 추천을 쓰지 않도록 최근 4일 안에서만
+    where: { date: { lte: until, gte: addDays(date, -3) }, market: 'US' }, orderBy: { date: 'desc' }, select: { date: true },
+  })
+  if (!latest) return { inside: [], outside: [], recDate: null }
+  const recs = await prisma.dailyRecommendation.findMany({
+    where: { date: latest.date, market: 'US' }, select: { ticker: true }, orderBy: { generatedAt: 'asc' },
+  })
+  const uni = new Set(ALL_TICKERS)
+  const ts = [...new Set(recs.map((r) => r.ticker.toUpperCase().replace('-', '.')))]
+  return { inside: ts.filter((t) => uni.has(t)), outside: ts.filter((t) => !uni.has(t)), recDate: latest.date }
+}
+
 // ── 토론 ─────────────────────────────────────────────────────────────
 async function stepDebate(date: string, p: Progress, say: (s: string) => void, left: () => number, save: () => Promise<void>) {
-  const cands = await prisma.mlCandidate.findMany({ where: { date }, orderBy: [{ source: 'asc' }, { rank: 'asc' }] })
+  const cands = (await prisma.mlCandidate.findMany({ where: { date } })).sort(bySource)
   const done = new Set((await prisma.mlDebateSummary.findMany({ where: { date }, select: { ticker: true } })).map((r) => r.ticker))
   p.debateFail ??= {}
   const todo = cands.filter((c) => !done.has(c.ticker) && (p.debateFail![c.ticker] ?? 0) < MAX_DEBATE_FAILS)
@@ -329,27 +359,29 @@ export async function stepOutcomes(date: string, say: (s: string) => void) {
 }
 
 export async function loadScoreRows(): Promise<ScoreRow[]> {
-  const [outs, preds, cands, sums] = await Promise.all([
+  const [outs, preds, cands, sums, runs] = await Promise.all([
     prisma.mlOutcome.findMany(),
     prisma.mlPrediction.findMany({ select: { date: true, ticker: true, adxRule: true, verdict: true } }),
     prisma.mlCandidate.findMany(),
     prisma.mlDebateSummary.findMany({ select: { date: true, ticker: true, score: true } }),
+    prisma.mlDailyRun.findMany({ select: { date: true, progress: true } }),
   ])
   const k = (x: { date: string; ticker: string }) => `${x.date}|${x.ticker}`
+  const disc = new Set(runs.flatMap((r) => ((r.progress as Progress | null)?.discover ?? []).map((t) => `${r.date}|${t}`)))
   const pm = new Map(preds.map((x) => [k(x), x]))
   const cm = new Map(cands.map((x) => [k(x), x]))
   const sm = new Map(sums.map((x) => [k(x), x]))
   return outs.map((o) => ({
     date: o.date, ticker: o.ticker, label: o.label, exitReturn: o.exitReturn,
     source: cm.get(k(o))?.source ?? null, score: sm.get(k(o))?.score ?? null, adxRule: pm.get(k(o))?.adxRule ?? false,
-    verdict: pm.get(k(o))?.verdict ?? null,
+    verdict: pm.get(k(o))?.verdict ?? null, discover: disc.has(k(o)),
   }))
 }
 
 // ── 메일 ─────────────────────────────────────────────────────────────
 export async function buildMail(date: string, notes: string[] = []): Promise<MailData> {
   const [cands, preds, sums] = await Promise.all([
-    prisma.mlCandidate.findMany({ where: { date }, orderBy: [{ source: 'asc' }, { rank: 'asc' }] }),
+    prisma.mlCandidate.findMany({ where: { date } }).then((x) => x.sort(bySource)),
     prisma.mlPrediction.findMany({ where: { date } }),
     prisma.mlDebateSummary.findMany({ where: { date } }),
   ])
