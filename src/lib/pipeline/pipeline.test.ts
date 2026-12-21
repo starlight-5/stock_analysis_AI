@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { addDays, easternNow, seededRandom, tradeDate } from './dates'
 import { macroAsOf, valuation, type PriceLike } from './assemble'
 import { tripleBarrier } from './outcome'
-import { pickCandidates, type Prediction } from './predict'
+import { pickCandidates, pickDiscover, N_DISCOVER, type Prediction } from './predict'
+import { GROUPS } from './scorecard'
 import { scorecard, wilson, COST, type ScoreRow } from './scorecard'
 import { judge } from './forwardTest'
 import { mailHtml } from './mail'
@@ -114,5 +115,25 @@ describe('후보·성적표·메일', () => {
   it('메일 본문은 HTML 을 이스케이프한다', () => {
     const h = mailHtml({ date: '2026-12-18', candidates: [{ ticker: 'A', source: 'dl_top', pUp: 0.3, score: 2, summary: '<b>x</b>', hallucinationRate: 0 }], holds: [], scorecard: [], notes: [], adminUrl: null })
     expect(h).toContain('&lt;b&gt;x&lt;/b&gt;')
+  })
+})
+
+describe('발굴 종목 토론', () => {
+  const p = (ticker: string, pUp: number, hold = false) => ({ ticker, pUp, hold })
+  it('이미 후보인 종목·판단 보류는 빼고 상승 확률 순으로 최대 N개', () => {
+    const preds = [p('A', 0.5), p('B', 0.4), p('C', 0.3, true), p('D', 0.2), ...'EFGHIJ'.split('').map((t, i) => p(t, 0.1 - i / 100))]
+    const out = pickDiscover(preds, ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'ZZZ'], ['A'])
+    expect(out[0]).toEqual({ ticker: 'B', source: 'discover', rank: 1 })
+    expect(out.map((x) => x.ticker)).not.toContain('C')
+    expect(out.map((x) => x.ticker)).not.toContain('A')
+    expect(out).toHaveLength(N_DISCOVER)
+  })
+  it('발굴 그룹은 토론 여부와 무관, 에이전트 매수 그룹에는 발굴 토론이 섞이지 않음', () => {
+    const r = (o: Partial<ScoreRow>): ScoreRow => ({ date: '2026-12-21', ticker: 'X', label: 1, exitReturn: 0.01, source: null, score: null, adxRule: false, ...o })
+    const g = (k: string) => GROUPS.find((x) => x.key === k)!.test
+    expect(g('discover')(r({ discover: true }))).toBe(true)
+    expect(g('discover_agent')(r({ discover: true, source: 'discover', score: 2 }))).toBe(true)
+    expect(g('agent_buy')(r({ source: 'discover', score: 2 }))).toBe(false)
+    expect(g('agent_buy')(r({ source: 'random', score: 2 }))).toBe(true)
   })
 })

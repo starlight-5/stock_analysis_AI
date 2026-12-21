@@ -75,3 +75,16 @@ export function pickCandidates(preds: Prediction[], date: string): { ticker: str
     ...rest.slice(0, N_RANDOM).map((p, i) => ({ ticker: p.ticker, source: 'random' as const, rank: i + 1 })),
   ]
 }
+
+/** 발굴(오늘의 추천) 미국 종목 중 토론에 더하는 최대 수. 포워드 테스트 후보(딥러닝 상위·무작위) 다음에 토론한다. */
+export const N_DISCOVER = 6
+
+/** 발굴 종목 중 이미 후보가 아닌 것을 상승 확률 순으로 최대 N_DISCOVER 개 */
+export function pickDiscover(preds: { ticker: string; pUp: number; hold: boolean }[], discover: string[], taken: string[]) {
+  const skip = new Set(taken)
+  const want = new Set(discover)
+  return preds.filter((p) => want.has(p.ticker) && !p.hold && !skip.has(p.ticker))
+    .sort((a, b) => b.pUp - a.pUp || a.ticker.localeCompare(b.ticker))
+    .slice(0, N_DISCOVER)
+    .map((p, i) => ({ ticker: p.ticker, source: 'discover' as const, rank: i + 1 }))
+}

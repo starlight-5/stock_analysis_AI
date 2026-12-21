@@ -25,6 +25,7 @@ export interface ScoreRow {
   score: number | null       // 토론 점수 (토론 안 했으면 null)
   adxRule: boolean
   verdict?: string | null    // enter | wait | avoid (판단 전 기록은 null)
+  discover?: boolean         // 그날 발굴(오늘의 추천) 미국 종목이었는지 (토론 여부와 무관)
 }
 
 export interface ScoreLine {
@@ -42,10 +43,13 @@ export const MIN_DAYS = 60
 export const GROUPS: { key: string; name: string; test: (r: ScoreRow) => boolean }[] = [
   { key: 'verdict_enter', name: "진입 판단 '지금 진입'", test: (r) => r.verdict === 'enter' },
   { key: 'dl_top', name: '딥러닝 상위 4', test: (r) => r.source === 'dl_top' },
-  { key: 'agent_buy', name: '에이전트 매수 (점수 > 0)', test: (r) => r.score !== null && r.score > 0 },
+  // 발굴 종목 토론이 섞이지 않게 포워드 테스트 후보(딥러닝 상위·무작위)만 본다
+  { key: 'agent_buy', name: '에이전트 매수 (점수 > 0)', test: (r) => (r.source === 'dl_top' || r.source === 'random') && r.score !== null && r.score > 0 },
   { key: 'both', name: '둘 다 동의', test: (r) => r.source === 'dl_top' && r.score !== null && r.score > 0 },
   { key: 'random', name: '무작위 4', test: (r) => r.source === 'random' },
   { key: 'random_agent', name: '무작위 중 에이전트 매수', test: (r) => r.source === 'random' && r.score !== null && r.score > 0 },
+  { key: 'discover', name: '발굴 추천 종목', test: (r) => r.discover === true },
+  { key: 'discover_agent', name: '발굴 중 에이전트 매수', test: (r) => r.discover === true && r.score !== null && r.score > 0 },
   { key: 'adx', name: 'ADX 추세 규칙', test: (r) => r.adxRule },
   { key: 'spy', name: 'SPY (같은 규칙)', test: (r) => r.ticker === 'SPY' },
   { key: 'all', name: '전체 종목 (기준선)', test: () => true },

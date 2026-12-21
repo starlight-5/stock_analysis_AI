@@ -150,6 +150,13 @@ function MlDaily() {
   useEffect(() => { setOpen(new Set(rows[0] ? [rows[0].ticker] : [])) }, [rows])
   const toggle = (t: string) => setOpen((s) => { const n = new Set(s); if (n.has(t)) n.delete(t); else n.add(t); return n })
 
+  // 발굴(오늘의 추천) 미국 종목: 모델 대상 안은 예측과 함께, 밖은 이름만
+  const prog = (day?.run?.progress ?? {}) as { discover?: string[]; discoverOut?: string[]; discoverDate?: string }
+  const predOf = new Map(preds.map((p) => [p.ticker, p]))
+  const discRows = (prog.discover ?? []).map((t) => predOf.get(t)).filter((p): p is Pred => !!p)
+    .sort((a, b) => (V_ORDER[a.verdict ?? ''] ?? 3) - (V_ORDER[b.verdict ?? ''] ?? 3) || b.pUp - a.pUp)
+  const discOut = prog.discoverOut ?? []
+
   const listRows: Pred[] = {
     all: ranked,
     enter: enters,
@@ -241,7 +248,8 @@ function MlDaily() {
                 const isOpen = open.has(p.ticker)
                 const r2 = ANALYSTS.map(([a]) => (day.opinions ?? []).find((x) => x.ticker === p.ticker && x.analyst === a && x.round === 2))
                 const why = s?.moderator.summary ?? (p.verdictReasons ?? []).join(', ')
-                const src = c ? (c.source === 'dl_top' ? `딥러닝 ${c.rank}위로 토론` : '무작위 표본으로 토론') : '토론 없이 추세로 진입'
+                const src = !c ? '토론 없이 추세로 진입'
+                  : c.source === 'dl_top' ? `딥러닝 ${c.rank}위로 토론` : c.source === 'discover' ? '발굴 추천으로 토론' : '무작위 표본으로 토론'
                 return (
                   <div key={p.ticker} className="mlb-item">
                     <button type="button" className="mlb-tr" aria-expanded={isOpen} aria-controls={`mlb-ex-${p.ticker}`} onClick={() => toggle(p.ticker)}>
@@ -320,6 +328,39 @@ function MlDaily() {
                 </button>
               </div>
             </section>
+
+            {/* ── 오늘 발굴 종목 ── */}
+            {(discRows.length > 0 || discOut.length > 0) && (
+              <section className="mlb-all" aria-labelledby="mlb-disc-h">
+                <h3 id="mlb-disc-h" className="mlb-disc-h">
+                  발굴 추천 미국 종목{prog.discoverDate ? <small> {prog.discoverDate} 추천 기준</small> : null}
+                </h3>
+                {discRows.length > 0 && (
+                  <div className="mlb-scroll">
+                    <table>
+                      <thead><tr><th>종목</th><th>판정</th><th className="r">순위</th><th className="r">상승</th><th className="r">토론</th><th>추세</th><th className="r">결과</th></tr></thead>
+                      <tbody>
+                        {discRows.map((p) => {
+                          const o = outc.get(p.ticker); const v = p.verdict as Verdict | undefined; const s = sum.get(p.ticker)
+                          return (
+                            <tr key={p.ticker}>
+                              <td><b>{p.ticker}</b>{p.hold && p.holdReason && <small> {p.holdReason}</small>}</td>
+                              <td style={{ color: v ? V_COLOR[v] : undefined }}>{v ? VERDICT_LABEL[v] : '—'}</td>
+                              <td className="r num mlb-dim">{rankOf.get(p.ticker) ?? '—'}</td>
+                              <td className="r num">{pct(p.pUp)}</td>
+                              <td className="r num" style={{ color: s ? tone(s.score) : undefined }}>{s ? sgn(s.score) : <span className="mlb-dim">안 함</span>}</td>
+                              <td className="mlb-dim">{p.adxRule ? 'ADX 상승' : ''}</td>
+                              <td className="r mlb-dim">{o ? `${LABEL[o.label]} ${pct(o.exitReturn, 1)}` : '대기'}</td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {discOut.length > 0 && <p className="mlb-note">모델 대상(S&amp;P 100 + ETF) 밖이라 판정하지 않은 종목: {discOut.join(', ')}</p>}
+              </section>
+            )}
 
             {/* ── 전체 순위 ── */}
             {showAll && (
@@ -487,6 +528,8 @@ const CSS = `
 .mlb-note { margin:12px 0 0; font-size:12px; color:var(--mlb-faint); line-height:1.55; }
 
 .mlb-rest { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:16px 12px; font-size:13px; color:var(--mlb-muted); border-bottom:1px solid var(--mlb-line); }
+.mlb-disc-h { font-size:15px; font-weight:600; margin:0 0 10px; }
+.mlb-disc-h small { font-weight:400; font-size:12px; color:var(--mlb-muted); margin-left:6px; }
 .mlb-none { padding:20px 12px; color:var(--mlb-muted); font-size:13px; }
 
 .mlb-all { padding:20px 0 8px; }

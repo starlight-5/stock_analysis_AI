@@ -24,7 +24,7 @@ const pct = (x: number | null, d = 1) => (ok(x) ? (x * 100).toFixed(d) + '%' : '
 const plus = (x: number) => (x > 0 ? '+' : '')
 const signedPct = (x: number | null) => (ok(x) ? plus(x) + (x * 100).toFixed(2) + '%' : '—')
 const scoreText = (s: number | null) => (s === null ? '토론 실패' : plus(s) + String(s))
-const sourceText = (s: string) => (s === 'dl_top' ? '딥러닝 상위' : '무작위')
+const sourceText = (s: string) => (s === 'dl_top' ? '딥러닝 상위' : s === 'discover' ? '발굴 추천' : '무작위')
 
 export function mailSubject(d: MailData): string {
   const done = d.candidates.filter((c) => c.score !== null).length
