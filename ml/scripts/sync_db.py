@@ -1,6 +1,6 @@
 """5단계 일일 파이프라인용 DB 동기화 (Supabase Postgres, Prisma 가 만든 표).
 
-    python ml/scripts/sync_db.py daily [--days 30]    # FRED 거시 + SEC 재무 + 실적 발표일 → DB (GitHub Actions, 매일 UTC 21시)
+    python ml/scripts/sync_db.py daily [--days 30]    # FRED 거시(+금리·물가·고용 요약) + SEC 재무 + 실적 발표일 → DB (GitHub Actions, 매일 UTC 21시)
     python ml/scripts/sync_db.py seed-prices          # 로컬 Tiingo 원본(raw/tiingo) → ml_price (처음 한 번, 로컬에서만)
 
 - 재무는 학습 때와 같은 point-in-time 계산(stockml.collect.edgar)을 거래일마다 해서 ml_fundamental 에 넣는다.
@@ -96,6 +96,23 @@ def sync_macro(conn, days: int) -> int:
     return upsert(conn, "ml_macro", ["date", "vix", "us10y"], ["date"], rows)
 
 
+def sync_macro_context(conn) -> int:
+    """기준금리·물가·고용 요약 → ml_macro_context (토론 자료 전용). 실패해도 다른 동기화는 계속한다."""
+    import json
+    try:
+        ctx = fred.context()
+    except Exception as e:  # noqa: BLE001
+        print(f"ml_macro_context 건너뜀: {type(e).__name__}")
+        return 0
+    with conn.cursor() as cur:
+        cur.execute(
+            'INSERT INTO "ml_macro_context" ("date", "data", "updatedAt") VALUES (%s, %s::jsonb, now()) '
+            'ON CONFLICT ("date") DO UPDATE SET "data" = EXCLUDED."data", "updatedAt" = now()',
+            (date.today().isoformat(), json.dumps(ctx)))
+    conn.commit()
+    return 1
+
+
 def sync_fundamentals(conn, cal: pd.DatetimeIndex, days: int) -> int:
     long = edgar.collect(list(SP100))
     q, inst = edgar.quarterly_flows(long), edgar.instants(long)
@@ -153,6 +170,7 @@ def main() -> None:
         cal = calendar(conn)
         print(f"거래일 달력 {cal[0].date()} ~ {cal[-1].date()} ({len(cal)}일, 앞으로 10 평일 포함)")
         print(f"ml_macro {sync_macro(conn, a.days + 10)}행")
+        print(f"ml_macro_context {sync_macro_context(conn)}행")
         print(f"ml_fundamental {sync_fundamentals(conn, cal, a.days)}행")
         print(f"ml_earnings {sync_earnings(conn, cal)}행")
 

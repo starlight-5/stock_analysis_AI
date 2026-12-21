@@ -194,6 +194,15 @@ model MlMacro {
   @@map("ml_macro")
 }
 
+/// 토론 자료 전용 금리·물가·고용 요약 (모델 입력 아님). ml/scripts/sync_db.py 가 채운다.
+model MlMacroContext {
+  date      String   @id
+  data      Json
+  updatedAt DateTime @default(now())
+
+  @@map("ml_macro_context")
+}
+
 /// SEC 재무 (point-in-time, 달력일별). GitHub Actions 의 Python 이 채운다 (ml/scripts/sync_sec.py).
 model MlFundamental {
   ticker     String
