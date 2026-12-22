@@ -13,8 +13,9 @@ import time
 
 import requests
 
-from .. import config
-from ..universe import is_etf
+from ..universe import is_etf, to_sec
+from .earnings import SUBMISSIONS_URL, _get
+from .edgar import ticker_to_cik
 
 ARCHIVE = "https://www.sec.gov"
 MAX_CHARS = 1800
@@ -165,21 +166,20 @@ def fetch(cik: int, accession: str, s: requests.Session, sleep_s: float = 0.15) 
     return extract(get(ARCHIVE + ex)) if ex and _EXHIBIT_PATH.fullmatch(ex) else ""
 
 
-def collect(tickers: list[str], known: set[tuple[str, str]], s: requests.Session) -> tuple[list[tuple[str, str, str]], int]:
-    """earnings.collect 가 받아 둔 submissions 를 읽어, 아직 없는 발표문만 받는다 → ([(종목, 접수일, 전망)], 실패 수)."""
-    import json
-    raw = config.raw_dir("earnings")
+def collect(tickers: list[str], known: set[tuple[str, str]], s: requests.Session,
+            sleep_s: float = 0.15) -> tuple[list[tuple[str, str, str]], int]:
+    """SEC 공시 목록을 직접 읽어, 아직 없는 발표문만 받는다 → ([(종목, 접수일, 전망)], 실패 수)."""
+    cik_map = ticker_to_cik(s)
     rows, failed = [], 0
     for t in tickers:
-        path = raw / f"{t}.json"
-        if is_etf(t) or not path.exists():
-            continue
-        sub = json.loads(path.read_text(encoding="utf-8"))
-        rel = latest_release(sub)
-        if rel is None or (t, rel[0]) in known:
+        cik = cik_map.get(to_sec(t))
+        if is_etf(t) or cik is None:
             continue
         try:
-            rows.append((t, rel[0], fetch(sub["cik"], rel[1], s)))
+            recent = _get(SUBMISSIONS_URL.format(cik=cik), s, sleep_s)["filings"]["recent"]
+            rel = latest_release({"filings": recent})
+            if rel is not None and (t, rel[0]) not in known:
+                rows.append((t, rel[0], fetch(cik, rel[1], s, sleep_s)))
         except (requests.RequestException, ValueError):
             failed += 1                            # 다음 날 다시 받는다
     return rows, failed
