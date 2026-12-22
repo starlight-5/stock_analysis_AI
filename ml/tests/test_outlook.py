@@ -1,3 +1,5 @@
+import pytest
+
 from stockml.collect import outlook
 
 RELEASE = """<html><body>
@@ -13,8 +15,10 @@ RELEASE = """<html><body>
 def test_takes_outlook_section_not_title_or_boilerplate():
     text = outlook.extract(RELEASE)
     assert text.startswith("Financial Targets")
-    assert "$27.90 billion to $28.10 billion" in text and "approximately 3%" in text
-    assert "today reported" not in text and "99%" not in text
+    assert "$27.90 billion to $28.10 billion" in text
+    assert "approximately 3%" in text
+    assert "today reported" not in text
+    assert "99%" not in text
 
 
 def test_falls_back_to_forward_sentences_and_ignores_past():
@@ -33,3 +37,17 @@ def test_latest_release_and_exhibit():
     idx = ('<tr><td><a href="/x/main.htm">m</a></td><td>8-K</td></tr><tr><td><a href="/x/ex992.htm">s</a></td><td>EX-99.2</td></tr>'
            '<tr><td><a href="/ix?doc=/x/ex991.htm">r</a></td><td>EX-99.1</td></tr>')
     assert outlook.exhibit_url(idx) == "/x/ex991.htm"
+
+
+def test_fetch_only_requests_sec_filing_paths():
+    calls = []
+
+    class Fake:
+        def get(self, url, timeout):
+            calls.append(url)
+            return type("R", (), {"text": '<tr><a href="@example.com/x.htm">r</a> EX-99.1</tr>', "raise_for_status": lambda self: None})()
+
+    assert outlook.fetch(796343, "0000796343-26-000177", Fake(), 0) == ""
+    assert len(calls) == 1
+    with pytest.raises(ValueError):
+        outlook.fetch(1, "../../x", Fake(), 0)

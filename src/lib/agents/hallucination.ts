@@ -48,8 +48,8 @@ export interface Allowed {
   values: { value: number; decimals: number; unit: string }[]
 }
 
-const EN_MONEY_RE = /\$\s?(\d+(?:,\d{3})*(?:\.\d+)?)(?:\s?(million|billion|trillion)\b)?/gi
-const EN_PERCENT_RE = /(\d+(?:\.\d+)?)\s+percent\b/gi
+const EN_MONEY_RE = /\$ ?(\d[\d,]*(?:\.\d+)?)(?: ?(million|billion|trillion)\b)?/gi
+const EN_PERCENT_RE = /(?<![\d.])(\d{1,6}(?:\.\d{1,4})?) percent\b/gi
 /** 영어 단위 → [한국어 단위, 곱하는 수의 10의 지수] */
 const EN_SCALE: Record<string, [string, number]> = { million: ['억 달러', -2], billion: ['억 달러', 1], trillion: ['조 달러', 0] }
 
@@ -71,7 +71,7 @@ function englishValues(text: string): Allowed['values'] {
 const EN_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 /** "December 27, 2026" → 2026-12-27 */
 function englishDates(text: string): string[] {
-  const re = new RegExp(`\\b(${EN_MONTHS.join('|')}) (\\d{1,2}), (\\d{4})\\b`, 'g')
+  const re = new RegExp(String.raw`\b(${EN_MONTHS.join('|')}) (\d{1,2}), (\d{4})\b`, 'g')
   return [...text.matchAll(re)].map((m) => `${m[3]}-${String(EN_MONTHS.indexOf(m[1]) + 1).padStart(2, '0')}-${m[2].padStart(2, '0')}`)
 }
 

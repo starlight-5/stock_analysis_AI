@@ -19,20 +19,28 @@ from ..universe import is_etf
 ARCHIVE = "https://www.sec.gov"
 MAX_CHARS = 1800
 MAX_LINE = 700
+_ACCESSION = re.compile(r"\d{10}-\d{2}-\d{6}")
+_EXHIBIT_PATH = re.compile(r"/Archives/edgar/data/\d+/\d+/[\w.-]+\.html?", re.I)
 
 _HEAD = re.compile(r"\b(outlook|guidance|financial targets|forecast|expectations)\b", re.I)
 _NOT_HEAD = re.compile(r"reconcil|non-gaap (financial )?measure|forward-looking|conference|webcast|assumptions? \(cont", re.I)
 # '3분기 실적 발표, 연간 가이던스 상향' 같은 발표문 제목·요약 줄은 전망 절이 아니다
-_TITLE = re.compile(r"\b(reports?|announces?|raises?|raising|updates?|narrows?|reaffirms?|maintains?|introduces|provides|delivers?|results|beating|beats)\b", re.I)
+_TITLE = re.compile(r"\b(" + "|".join((
+    "reports?", "announces?", "raises?", "raising", "updates?", "narrows?", "reaffirms?", "maintains?",
+    "introduces", "provides", "delivers?", "results", "beats", "beating")) + r")\b", re.I)
 _DATELINE = re.compile(r"\btoday (reported|announced)\b|\breports? (first|second|third|fourth|full)|\breported (net|sales|results|financial)", re.I)
 _FWD_STRICT = re.compile(r"\b(expects?|anticipates?|forecasts?|outlook|guidance)\b", re.I)
 _PAST = re.compile(r"\b(recorded|exceed(ed|ing|s)|compared (to|with)|was|were|delivered|pre-tax (charges?|credits?)|litigation)\b", re.I)
-_STOP = re.compile(
-    r"^(\W*)(forward[- ]looking|cautionary|safe harbor|about |conference call|webcast|earnings (conference )?call|"
-    r"(use of )?non-gaap (financial )?(measures?|information)|reconciliation|condensed|consolidated (statements?|balance|income|condensed)|additional information|"
-    r"quarterly (dividend|conference)|dividend|share repurchase|investor (relations|contact)|media contact|contacts?\b|"
-    r"notes? to|basis of presentation|supplemental|disclosure)|"
-    r"\b(will (host|hold|webcast|conduct)|to host) .{0,80}(call|webcast)|within the meaning of", re.I)
+# 다음 절의 제목이 되는 말 (줄 맨 앞, 기호는 떼고 비교)
+_STOP_STARTS = (
+    "forward-looking", "forward looking", "cautionary", "safe harbor", "about ", "conference call", "webcast",
+    "earnings call", "earnings conference call", "non-gaap measure", "non-gaap financial measure", "non-gaap information",
+    "non-gaap financial information", "use of non-gaap", "reconciliation", "condensed", "consolidated statement",
+    "consolidated balance", "consolidated income", "consolidated condensed", "additional information", "quarterly dividend",
+    "quarterly conference", "dividend", "share repurchase", "investor relations", "investor contact", "media contact",
+    "contact", "note to", "notes to", "basis of presentation", "supplemental", "disclosure",
+)
+_CALL = re.compile(r"\b(will (host|hold|webcast|conduct)|to host)\b", re.I)
 _FWD = re.compile(r"\b(expects?|anticipates?|forecasts?|projects?|outlook|guidance|targets?|now sees|estimates?)\b", re.I)
 _NUM = re.compile(r"\d+(\.\d+)?\s?(%|percent|million|billion)|\$\s?\d|\b(low|mid|high)[- ](single|double|teens)|\bflat\b", re.I)
 _FUTURE = re.compile(r"\b(20[2-9]\d|FY ?(20)?\d\d|full[- ]year|(first|second|third|fourth|next|current)[- ]quarter|Q[1-4])\b", re.I)
@@ -54,7 +62,7 @@ def _is_head(ln: str) -> bool:
 def _section(lines: list[str], i: int) -> list[str]:
     out, n = [lines[i]], 0
     for ln in lines[i + 1:]:
-        if _STOP.search(ln) or n >= MAX_CHARS:
+        if _is_stop(ln) or n >= MAX_CHARS:
             break
         if not re.search(r"[A-Za-z]{2}", ln):      # 쪽 번호 등
             continue
@@ -63,35 +71,61 @@ def _section(lines: list[str], i: int) -> list[str]:
     return out
 
 
-def extract(doc: str) -> str:
-    """발표문 HTML → 전망 부분 원문 (없으면 '')."""
-    lines = to_lines(doc)
+def _is_stop(ln: str) -> bool:
+    low = ln.lower()
+    if low.lstrip(" •●◦■▪–—-*(“\"").startswith(_STOP_STARTS) or "within the meaning of" in low:
+        return True
+    return bool(_CALL.search(ln)) and ("call" in low or "webcast" in low)
+
+
+def _score(ln: str, sec: list[str]) -> float:
+    """전망 절로 볼 수 있으면 점수, 아니면 0. 앞날의 수치를 말하는 줄이 많을수록 높다 (표만 있는 절은 1점)."""
+    # 제목 바로 뒤에 "오늘 실적을 발표했다"가 나오면 전망 절이 아니라 발표문 첫머리다
+    if any(_DATELINE.search(x) for x in sec[1:5]):
+        return 0.0
+    text = _join(sec)
+    if len(text) < len(ln) + 60 or not _NUM.search(text) or not _FUTURE.search(text):
+        return 0.0
+    ahead = sum(1 for x in sec if _NUM.search(x) and _FWD.search(x) and not _PAST.search(x))
+    return (0.5 if _TITLE.search(ln) else 1.0) + ahead
+
+
+def _join(lines: list[str]) -> str:
+    return "\n".join(lines)[:MAX_CHARS]
+
+
+def _best_section(lines: list[str]) -> str:
     best, best_score = "", 0.0
     for i, ln in enumerate(lines):
         if not _is_head(ln) or (_TITLE.search(ln) and ln.isupper()):
             continue
         sec = _section(lines, i)
-        # 제목 바로 뒤에 "오늘 실적을 발표했다"가 나오면 전망 절이 아니라 발표문 첫머리다
-        if any(_DATELINE.search(x) for x in sec[1:5]):
-            continue
-        text = "\n".join(sec)[:MAX_CHARS]
-        if len(text) < len(ln) + 60 or not _NUM.search(text) or not _FUTURE.search(text):
-            continue
-        # 앞날의 수치를 말하는 줄이 많은 절을 고른다 (표만 있는 절은 1점)
-        score = (0.5 if _TITLE.search(ln) else 1) + sum(1 for x in sec if _NUM.search(x) and _FWD.search(x) and not _PAST.search(x))
+        score = _score(ln, sec)
         if score > best_score:
-            best, best_score = text, score
-    if best:
-        return best
+            best, best_score = _join(sec), score
+    return best
+
+
+def _is_forward(s: str) -> bool:
+    return (40 <= len(s) <= 500 and all(p.search(s) for p in (_FWD_STRICT, _NUM, _FUTURE))
+            and not _BOILER.search(s) and not _PAST.search(s))
+
+
+def _forward_sentences(lines: list[str]) -> list[str]:
     picked: list[str] = []
     for ln in lines:
-        if re.match(r"\W*(forward[- ]looking|cautionary)\b", ln, re.I) and len(ln) <= 90:
+        if len(ln) <= 90 and ln.lower().startswith(("forward-looking", "forward looking", "cautionary")):
             break                                  # 뒤는 면책 문구와 재무표
         for s in re.split(r"(?<=[a-z%)\d][.;])\s+(?=[A-Z•])", ln):
-            if (40 <= len(s) <= 500 and _FWD_STRICT.search(s) and _NUM.search(s) and _FUTURE.search(s)
-                    and not _BOILER.search(s) and not _PAST.search(s) and s not in picked):
+            if _is_forward(s) and s not in picked:
                 picked.append(s)
-    return "\n".join(picked[:6])[:MAX_CHARS]
+    return picked[:6]
+
+
+def extract(doc: str) -> str:
+    """발표문 HTML → 전망 부분 원문 (없으면 '')."""
+    lines = to_lines(doc)
+    return _best_section(lines) or _join(_forward_sentences(lines))
 
 
 def latest_release(sub: dict) -> tuple[str, str] | None:
@@ -120,9 +154,12 @@ def fetch(cik: int, accession: str, s: requests.Session, sleep_s: float = 0.15) 
         time.sleep(sleep_s)
         return r.text
 
-    base = f"{ARCHIVE}/Archives/edgar/data/{cik}/{accession.replace('-', '')}/"
+    # 주소에 들어가는 값은 SEC 공시 경로 형식일 때만 쓴다 (다른 곳으로 요청이 가지 않게)
+    if not _ACCESSION.fullmatch(accession):
+        raise ValueError("접수번호 형식이 아님")
+    base = f"{ARCHIVE}/Archives/edgar/data/{int(cik)}/{accession.replace('-', '')}/"
     ex = exhibit_url(get(f"{base}{accession}-index.html"))
-    return extract(get(ARCHIVE + ex)) if ex else ""
+    return extract(get(ARCHIVE + ex)) if ex and _EXHIBIT_PATH.fullmatch(ex) else ""
 
 
 def collect(tickers: list[str], known: set[tuple[str, str]], s: requests.Session) -> tuple[list[tuple[str, str, str]], int]:
@@ -140,6 +177,6 @@ def collect(tickers: list[str], known: set[tuple[str, str]], s: requests.Session
             continue
         try:
             rows.append((t, rel[0], fetch(sub["cik"], rel[1], s)))
-        except requests.RequestException:
+        except (requests.RequestException, ValueError):
             failed += 1                            # 다음 날 다시 받는다
     return rows, failed

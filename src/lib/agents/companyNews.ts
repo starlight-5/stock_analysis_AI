@@ -32,7 +32,8 @@ export function pickHeadlines(raw: YahooNews[], symbol: string, now: Date): Head
     seen.add(title)
     out.push({ at, date: new Date(at).toISOString().slice(0, 10), publisher: (n.publisher ?? '').slice(0, 40), title })
   }
-  return out.sort((a, b) => b.at - a.at).slice(0, MAX_NEWS).map(({ date, publisher, title }) => ({ date, publisher, title }))
+  out.sort((a, b) => b.at - a.at)
+  return out.slice(0, MAX_NEWS).map(({ date, publisher, title }) => ({ date, publisher, title }))
 }
 
 export async function fetchHeadlines(ticker: string, now = new Date()): Promise<Headline[]> {
