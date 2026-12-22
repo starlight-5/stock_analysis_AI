@@ -7,7 +7,8 @@
  *   부호는 보지 않는다 ("−3.2%" 와 "3.2% 하락"은 같은 근거).
  * - 글의 숫자 뒤에 단위(%, %p, 배, 달러, 조 달러, 억 달러, 거래일, 일)가 붙어 있으면 자료 숫자의 단위와 같아야 한다
  *   ("3배"는 자료의 "-3.3%"로 뒷받침되지 않는다). 단위를 생략한 숫자는 단위를 따지지 않고, '거래일'과 '일'은 같은 단위로 본다.
- * - 단위 변환·재계산한 숫자(예: 십억 달러 → 조 달러, 두 값의 차이)는 자료에 없으므로 환각으로 센다.
+ * - 영어 원문(회사 전망·뉴스)의 "$9 billion" 을 "90억 달러" 로 옮긴 것은 근거 있음으로 본다.
+ * - 그 밖의 단위 변환·재계산한 숫자(예: 십억 달러 → 조 달러, 두 값의 차이)는 자료에 없으므로 환각으로 센다.
  */
 export interface NumberToken {
   raw: string
@@ -47,9 +48,36 @@ export interface Allowed {
   values: { value: number; decimals: number; unit: string }[]
 }
 
+const EN_MONEY_RE = /\$\s?(\d+(?:,\d{3})*(?:\.\d+)?)(?:\s?(million|billion|trillion)\b)?/gi
+const EN_PERCENT_RE = /(\d+(?:\.\d+)?)\s+percent\b/gi
+/** 영어 단위 → [한국어 단위, 곱하는 수의 10의 지수] */
+const EN_SCALE: Record<string, [string, number]> = { million: ['억 달러', -2], billion: ['억 달러', 1], trillion: ['조 달러', 0] }
+
+/** 회사 전망·뉴스 원문의 "$9 billion", "$0.20", "3 percent" 를 우리말로 옮긴 표기(90억 달러, 0.20달러, 3%)도 근거로 본다 */
+function englishValues(text: string): Allowed['values'] {
+  const out: Allowed['values'] = []
+  // 끝의 0 은 자릿수로 세지 않는다 ($400 million = 4.00억 → 4억)
+  const decimals = (x: number) => String(x).split('.')[1]?.length ?? 0
+  for (const m of text.matchAll(EN_MONEY_RE)) {
+    const num = m[1].replace(/,/g, '')
+    const [unit, shift] = m[2] ? EN_SCALE[m[2].toLowerCase()] : ['달러', 0]
+    const value = Number((Number(num) * 10 ** shift).toFixed(6))
+    out.push({ value, decimals: decimals(value), unit })
+  }
+  for (const m of text.matchAll(EN_PERCENT_RE)) out.push({ value: Number(m[1]), decimals: decimals(Number(m[1])), unit: '%' })
+  return out
+}
+
+const EN_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+/** "December 27, 2026" → 2026-12-27 */
+function englishDates(text: string): string[] {
+  const re = new RegExp(`\\b(${EN_MONTHS.join('|')}) (\\d{1,2}), (\\d{4})\\b`, 'g')
+  return [...text.matchAll(re)].map((m) => `${m[3]}-${String(EN_MONTHS.indexOf(m[1]) + 1).padStart(2, '0')}-${m[2].padStart(2, '0')}`)
+}
+
 export function allowedFrom(sourceText: string): Allowed {
-  const dates = new Set<string>()
-  const values: Allowed['values'] = []
+  const dates = new Set<string>(englishDates(sourceText))
+  const values: Allowed['values'] = englishValues(sourceText)
   for (const tok of extractNumbers(sourceText)) {
     if (tok.isDate) dates.add(tok.raw)
     else values.push({ value: tok.value, decimals: tok.decimals, unit: tok.unit })

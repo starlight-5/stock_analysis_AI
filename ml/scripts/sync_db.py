@@ -1,6 +1,6 @@
 """5단계 일일 파이프라인용 DB 동기화 (Supabase Postgres, Prisma 가 만든 표).
 
-    python ml/scripts/sync_db.py daily [--days 30]    # FRED 거시(+금리·물가·고용 요약) + SEC 재무 + 실적 발표일 → DB (GitHub Actions, 매일 UTC 21시)
+    python ml/scripts/sync_db.py daily [--days 30]    # FRED 거시(+금리·물가·고용 요약) + SEC 재무 + 실적 발표일·회사 전망 → DB (GitHub Actions, 매일 UTC 21시)
     python ml/scripts/sync_db.py seed-prices          # 로컬 Tiingo 원본(raw/tiingo) → ml_price (처음 한 번, 로컬에서만)
 
 - 재무는 학습 때와 같은 point-in-time 계산(stockml.collect.edgar)을 거래일마다 해서 ml_fundamental 에 넣는다.
@@ -22,7 +22,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from stockml import config  # noqa: E402
-from stockml.collect import earnings, edgar, fred, tiingo  # noqa: E402
+from stockml.collect import earnings, edgar, fred, outlook, tiingo  # noqa: E402
 from stockml.universe import SP100, all_tickers  # noqa: E402
 
 PRICE_WINDOW_DAYS = 700  # 앱이 Tiingo 에서 다시 받는 창과 같게 (달력일)
@@ -146,6 +146,22 @@ def sync_earnings(conn, cal: pd.DatetimeIndex) -> int:
     return upsert(conn, "ml_earnings", ["ticker", "reactDate", "accepted"], ["ticker", "reactDate"], rows)
 
 
+def sync_outlook(conn) -> int:
+    """실적 발표문의 전망 부분 → ml_outlook (토론 자료 전용). 새 발표문만 받는다. 실패해도 다른 동기화는 끝난 뒤다."""
+    try:
+        with conn.cursor() as cur:
+            cur.execute('SELECT "ticker", "filed" FROM "ml_outlook"')
+            known = {(t, d) for t, d in cur.fetchall()}
+        rows, failed = outlook.collect(list(SP100), known, edgar._session())
+    except Exception as e:  # noqa: BLE001
+        conn.rollback()
+        print(f"ml_outlook 건너뜀: {type(e).__name__}")
+        return 0
+    if failed:
+        print(f"ml_outlook 받기 실패 {failed}종목 (다음 실행에서 다시)")
+    return upsert(conn, "ml_outlook", ["ticker", "filed", "text"], ["ticker", "filed"], rows)
+
+
 def seed_prices(conn) -> int:
     start = pd.Timestamp(date.today() - timedelta(days=PRICE_WINDOW_DAYS))
     df = tiingo.load_all(all_tickers())
@@ -173,6 +189,7 @@ def main() -> None:
         print(f"ml_macro_context {sync_macro_context(conn)}행")
         print(f"ml_fundamental {sync_fundamentals(conn, cal, a.days)}행")
         print(f"ml_earnings {sync_earnings(conn, cal)}행")
+        print(f"ml_outlook {sync_outlook(conn)}행")
 
 
 if __name__ == "__main__":
