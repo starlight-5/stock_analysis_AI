@@ -2,9 +2,11 @@
  * 5단계 일일 파이프라인. Vercel Cron 이 같은 주소를 여러 번 부르고, 매번 남은 일을 이어서 한다 (daily_run 에 진행 상태).
  *
  *   prices  → Tiingo 일봉 (시간당 45회까지, 113종목이라 3번에 나눠 받음)
- *   predict → 113종목 딥러닝 예측 + 판단 보류 + ADX 규칙, 토론 후보 8개 (딥러닝 상위 4 + 무작위 4)
+ *   predict → 113종목 딥러닝 예측 + 판단 보류 + ADX 규칙, 토론 후보 8개 (딥러닝 상위 4 + 무작위 4) + 발굴 최대 6개
  *   debate  → 후보마다 토론 (flash-lite 분당 15회 → 토론 시작 간격 40초, 한 번 호출에 4~5종목)
- *   mail    → 결과 확정(10거래일 경과) 기록 후 아침 메일, 끝
+ *             딥러닝 상위·무작위 토론이 끝나면 진입 판단을 먼저 내고, 발굴 토론이 끝날 때마다 갱신한다.
+ *             마지막 예약 실행(isFinalRun)에서는 토론이 남아도 다음 단계로 넘어간다.
+ *   mail    → 진입 판단 확정, 결과 확정(10거래일 경과) 기록 후 아침 메일, 끝
  *
  * 한 번 호출은 함수 제한(300초) 안에서 끝나도록 시간 예산을 본다. 같은 단계를 다시 불러도 결과가 겹치지 않는다.
  */
@@ -15,7 +17,7 @@ import { toSeries } from '@/lib/agents/prepare'
 import { runDebate } from '@/lib/agents/debate'
 import type { MacroContext } from '@/lib/agents/macroEvents'
 import { ALL_TICKERS, isEtf } from './universe'
-import { addDays, easternNow, tradeDate } from './dates'
+import { addDays, easternNow, isFinalRun, tradeDate } from './dates'
 import { fetchWindow, RateLimited } from './tiingo'
 import { assembleInput, type FundRow, type MacroRow, type PriceLike } from './assemble'
 import { pickCandidates, pickDiscover, predictAll } from './predict'
@@ -28,6 +30,7 @@ const WINDOW_DAYS = 700          // Tiingo 에서 받는 창 (달력일) — 피
 const TIINGO_PER_HOUR = 45       // 무료 50회에서 여유
 const DEBATE_GAP_MS = 40_000     // 토론 1번 = 호출 9번, 분당 15회 한도
 const DEBATE_RESERVE_MS = 75_000 // 토론 하나를 시작하려면 남아 있어야 할 시간
+const FINISH_RESERVE_MS = 25_000 // 마지막 실행에서 판단·메일에 남겨 둘 시간
 const MAX_DEBATE_FAILS = 2
 const SOURCE_ORDER: Record<string, number> = { dl_top: 0, random: 1, discover: 2 }
 const bySource = <T extends { source: string; rank: number }>(a: T, b: T) =>
@@ -40,6 +43,8 @@ interface Progress {
   skipped?: string[]
   debateFail?: Record<string, number>
   lastDebateAt?: string
+  /** 마지막 실행까지 토론하지 못한 종목 */
+  debateLeft?: string[]
   mailError?: string
   /** 그날 발굴 추천 미국 종목 — 모델 대상(113종목) 안 / 밖 */
   discover?: string[]
@@ -63,13 +68,16 @@ export async function runDaily(opts: { now?: Date; budgetMs?: number; date?: str
   const run = await prisma.mlDailyRun.upsert({ where: { date }, create: { date }, update: {} })
   let step = run.step
   const progress = (run.progress ?? {}) as Progress
+  let flushed = 0 // 이미 DB 에 쓴 로그 줄 수 (여러 번 저장해도 겹치지 않게)
   const save = async (patch: Partial<{ status: string; step: string; finishedAt: Date; mailSentAt: Date }> = {}) => {
     const prev = await prisma.mlDailyRun.findUnique({ where: { date }, select: { log: true } })
-    const all = [...((prev?.log as string[]) ?? []), ...log].slice(-300)
+    const all = [...((prev?.log as string[]) ?? []), ...log.slice(flushed)].slice(-300)
+    const upto = log.length
     await prisma.mlDailyRun.update({
       where: { date },
       data: { step, ...patch, progress: progress as Prisma.InputJsonValue, log: all },
     })
+    flushed = upto
   }
   const result = (status: string): RunResult => ({ date, status, step, log, elapsedMs: Date.now() - t0 })
 
@@ -88,7 +96,7 @@ export async function runDaily(opts: { now?: Date; budgetMs?: number; date?: str
       await save({ status: 'running' })
     }
     if (step === 'debate') {
-      const done = await stepDebate(date, progress, say, left, save)
+      const done = await stepDebate(date, progress, say, left, save, isFinalRun(date, now))
       if (!done) { await save({ status: 'running' }); return result('running') }
       step = 'mail'
     }
@@ -244,26 +252,52 @@ async function discoverTickers(date: string): Promise<{ inside: string[]; outsid
 }
 
 // ── 토론 ─────────────────────────────────────────────────────────────
-async function stepDebate(date: string, p: Progress, say: (s: string) => void, left: () => number, save: () => Promise<void>) {
+async function stepDebate(date: string, p: Progress, say: (s: string) => void, left: () => number, save: () => Promise<void>, final: boolean) {
   const cands = (await prisma.mlCandidate.findMany({ where: { date } })).sort(bySource)
   const done = new Set((await prisma.mlDebateSummary.findMany({ where: { date }, select: { ticker: true } })).map((r) => r.ticker))
   p.debateFail ??= {}
   const todo = cands.filter((c) => !done.has(c.ticker) && (p.debateFail![c.ticker] ?? 0) < MAX_DEBATE_FAILS)
-  for (const c of todo) {
+  // 포워드 테스트 후보(딥러닝 상위·무작위)가 다 끝났으면 발굴 토론을 기다리지 않고 판단을 낸다
+  const early = async (rest: typeof todo) => {
+    if (rest.length && rest.every((c) => c.source === 'discover')) await stepVerdicts(date, say)
+  }
+  // 두 번 실패한 종목은 메일의 '토론 실패' 에 따로 나온다
+  const failedNow = new Set<string>()
+  const failedOnce = () => [...failedNow].filter((t) => p.debateFail![t] < MAX_DEBATE_FAILS)
+  p.debateLeft = []
+  await early(todo)
+  for (const [i, c] of todo.entries()) {
     const wait = p.lastDebateAt ? DEBATE_GAP_MS - (Date.now() - Date.parse(p.lastDebateAt)) : 0
-    if (left() < DEBATE_RESERVE_MS + Math.max(0, wait)) { say(`토론 ${todo.length - todo.indexOf(c)}종목 남음 — 다음 호출에서`); return false }
+    if (left() < DEBATE_RESERVE_MS + Math.max(0, wait)) {
+      const rest = todo.slice(i).map((x) => x.ticker)
+      if (!final) { say(`토론 ${rest.length}종목 남음 — 다음 호출에서`); return false }
+      p.debateLeft = [...failedOnce(), ...rest]
+      say(`마지막 실행이라 토론 ${rest.length}종목(${rest.join(' ')})을 남기고 마무리`)
+      return true
+    }
     if (wait > 0) await sleep(wait)
     p.lastDebateAt = new Date().toISOString()
     try {
-      await debateOne(date, c.ticker)
+      const job = debateOne(date, c.ticker)
+      await (final ? withDeadline(job, left() - FINISH_RESERVE_MS) : job)
       say(`토론 ${c.ticker} 완료`)
     } catch (err) {
       p.debateFail[c.ticker] = (p.debateFail[c.ticker] ?? 0) + 1
+      failedNow.add(c.ticker)
       say(`토론 ${c.ticker} 실패 (${p.debateFail[c.ticker]}회): ${(err as Error).message.slice(0, 200)}`)
     }
+    await early(todo.slice(i + 1))
     await save()
   }
+  p.debateLeft = failedOnce()
   return true
+}
+
+/** 마지막 실행에서 토론 하나가 응답 없이 남은 시간을 다 쓰지 않게 한다 */
+function withDeadline<T>(job: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>
+  const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('남은 시간 안에 끝나지 않음')), ms) })
+  return Promise.race([job, limit]).finally(() => clearTimeout(timer))
 }
 
 async function debateOne(date: string, ticker: string) {
@@ -419,6 +453,7 @@ async function stepMail(date: string, p: Progress, say: (s: string) => void): Pr
   if (p.skipped?.length) notes.push(`데이터 창이 모자라 예측 못 한 종목: ${p.skipped.join(' ')}`)
   const failed = Object.entries(p.debateFail ?? {}).filter(([, n]) => n >= MAX_DEBATE_FAILS).map(([t]) => t)
   if (failed.length) notes.push(`토론 실패: ${failed.join(' ')}`)
+  if (p.debateLeft?.length) notes.push(`시간 초과 등으로 토론을 마치지 못한 종목: ${p.debateLeft.join(' ')}`)
   const r = await sendMail(await buildMail(date, notes))
   if (r.sent) say('메일 보냄')
   else { p.mailError = r.reason; say(`메일 못 보냄: ${r.reason}`) }

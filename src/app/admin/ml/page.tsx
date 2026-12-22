@@ -44,6 +44,7 @@ const STATUS: Record<string, [string, string]> = {
   done: ['완료', '#3FB68B'], running: ['진행 중', '#E5B045'], pending: ['대기', '#8892A6'],
   holiday: ['휴장', '#8892A6'], error: ['오류', '#F2545B'],
 }
+const STEP: Record<string, string> = { prices: '가격 받는 중', predict: '예측', mail: '판정·메일', done: '끝' }
 const LABEL: Record<number, string> = { 1: '목표가 먼저', 0: '시간 초과', [-1]: '손절가 먼저' }
 const V_COLOR: Record<Verdict, string> = { enter: 'var(--color-up)', wait: 'var(--mlb-muted)', avoid: 'var(--color-down)' }
 const V_ORDER: Record<string, number> = { enter: 0, wait: 1, avoid: 2 }
@@ -164,11 +165,22 @@ function MlDaily() {
     hold: holds,
   }[tab]
 
+  // 판정이 나오기 전(또는 발굴 토론이 남은 중간 판정)을 '없음' 결론으로 보이지 않게 한다
+  const unfinished = !!day?.run && day.run.status !== 'done' && day.run.status !== 'holiday'
+  const judged = preds.some((p) => p.verdict)
+  const debated = `토론 ${day?.summaries.length ?? 0}/${day?.candidates.length ?? 0}`
+  const note = !unfinished ? '상승 확률 상위 20% 안에 들고, 토론 찬성이나 상승 추세가 받쳐 주며, 토론에서 반대가 나오지 않은 종목입니다. 나머지는 조건이 하나 이상 빠져 대기나 비추천으로 남았습니다.'
+    : judged ? `기술적 분석 추천 종목의 토론이 아직 남아 있습니다 (${debated}). 다 끝나면 판정이 바뀔 수 있습니다.`
+      : '딥러닝 상위와 무작위 종목의 토론이 끝나면 판정이 나옵니다. 예약 실행이 한 시간마다 남은 일을 이어서 합니다.'
+
   const lead = (() => {
     if (!day) return null
+    if (day.run?.status === 'holiday') return <>휴장일이라 분석하지 않았습니다.</>
+    if (unfinished && !judged) return <>아직 분석 중입니다{day.run?.step === 'debate' ? ` (${debated})` : ''}.</>
+    if (unfinished && !enters.length) return <>중간 판정으로는 진입 조건을 모두 갖춘 종목이 없습니다.</>
     if (!enters.length) return <>오늘은 진입 조건을 모두 갖춘 종목이 없습니다.</>
     const n = enters.length
-    return <>오늘 들어갈 만한 종목은 <span className="mlb-hot">{enters.map((p) => p.ticker).join(', ')}</span>{n <= 10 ? ` ${NUM_WORD[n]} 개` : ` ${n}개`}입니다.</>
+    return <>{unfinished ? '중간 판정으로 ' : '오늘 '}들어갈 만한 종목은 <span className="mlb-hot">{enters.map((p) => p.ticker).join(', ')}</span>{n <= 10 ? ` ${NUM_WORD[n]} 개` : ` ${n}개`}입니다.</>
   })()
 
   return (
@@ -204,13 +216,13 @@ function MlDaily() {
             <header className="mlb-lead">
               <div>
                 <h1>{lead}</h1>
-                <p>상승 확률 상위 20% 안에 들고, 토론 찬성이나 상승 추세가 받쳐 주며, 토론에서 반대가 나오지 않은 종목입니다. 나머지는 조건이 하나 이상 빠져 대기나 비추천으로 남았습니다.</p>
+                {day.run?.status !== 'holiday' && <p>{note}</p>}
               </div>
               <div className="mlb-side">
                 <span>{longDate(date)} 장 마감 기준{day.run?.mailSentAt ? ', 메일 보냄' : ''}</span>
                 {day.run && day.run.status !== 'done' && (
                   <span style={{ color: (STATUS[day.run.status] ?? ['', '#8892A6'])[1] }}>
-                    {(STATUS[day.run.status] ?? [day.run.status])[0]} (단계 {day.run.step})
+                    {(STATUS[day.run.status] ?? [day.run.status])[0]}{unfinished && ` (${day.run.step === 'debate' ? debated : STEP[day.run.step] ?? day.run.step})`}
                   </span>
                 )}
                 <span>판단 보류 <b>{holds.length ? holds.map((h) => h.ticker).join(', ') : '없음'}</b></span>
@@ -221,7 +233,7 @@ function MlDaily() {
               </div>
             </header>
 
-            {preds.length > 0 && (
+            {judged && (
               <div className="mlb-split-wrap">
                 <div className="mlb-split" aria-hidden="true">
                   <i style={{ flex: count.enter, background: 'var(--color-up)' }} />

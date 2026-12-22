@@ -27,6 +27,12 @@ export function tradeDate(now: Date): string {
   return d
 }
 
+/**
+ * 그 거래일의 마지막 예약 실행(UTC 다음 날 05:10)이거나 그 뒤에 부른 실행인지.
+ * 더 이어 줄 예약이 없으므로 토론이 남아도 판단·메일까지 끝낸다. vercel.json 의 마지막 시각과 함께 바꾼다.
+ */
+export const isFinalRun = (date: string, now: Date) => now.getTime() >= Date.parse(`${addDays(date, 1)}T05:00:00Z`)
+
 /** 날짜 문자열로 만든 결정적 난수 (무작위 후보를 다시 돌려도 같게) */
 export function seededRandom(seed: string): () => number {
   let h = 2166136261
