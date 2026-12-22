@@ -58,7 +58,7 @@ export default function CalendarView({ data }: { data: CalendarData }) {
 
   const go = (to: string) => {
     setMonth(to)
-    setPicked(to === today.slice(0, 7) ? today : [...byDay.keys()].filter((d) => d.startsWith(to)).sort()[0] ?? `${to}-01`)
+    setPicked(to === today.slice(0, 7) ? today : [...byDay.keys()].find((d) => d.startsWith(to)) ?? `${to}-01`)
   }
   const list = byDay.get(picked) ?? []
   const macro = list.filter((e) => e.kind !== 'earnings')
