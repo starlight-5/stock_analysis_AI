@@ -5,6 +5,7 @@
 import { computeIndicators } from '@/lib/ml/indicators'
 import { earningsFeatures, type MarketInput, type SeriesInput } from '@/lib/ml/features'
 import { macroEventFacts, type MacroContext } from './macroEvents'
+import { companyFacts, type Headline, type Outlook } from './companyNews'
 
 export interface Fact {
   id: string
@@ -158,8 +159,11 @@ export function buildFactBrief(args: {
   prediction?: ModelProbs | null
   /** 금리·물가·고용 요약 (없으면 FOMC 일정만) */
   macro?: MacroContext | null
+  /** 회사가 밝힌 실적 전망, 최근 기사 제목 (토론 전용) */
+  outlook?: Outlook | null
+  news?: Headline[]
 }): FactBrief {
-  const { ticker, series: s, market, fundamentals, prediction, macro } = args
+  const { ticker, series: s, market, fundamentals, prediction, macro, outlook, news } = args
   const t = s.close.length - 1
   const ctx: Ctx = { s, c: s.close, t, asOf: s.date[t], ind: computeIndicators(s.high, s.low, s.close, s.volume) }
   const facts: Fact[] = []
@@ -173,6 +177,7 @@ export function buildFactBrief(args: {
     fundamentalFacts(add, ctx, fundamentals)
     earningsFacts(add, ctx)
   }
+  companyFacts(add, ctx.asOf, outlook, news)
   macroFacts(add, ctx, ticker, market)
   macroEventFacts(add, ctx.asOf, macro)
   if (prediction) modelFacts(add, ctx, prediction)

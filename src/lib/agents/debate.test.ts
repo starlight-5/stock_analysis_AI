@@ -54,6 +54,11 @@ describe('환각률', () => {
     expect(r.unsupported).toBe(0)
     expect(r.total).toBe(5)
   })
+  it('영어 원문 금액을 우리말로 정확히 옮긴 숫자는 근거가 있고, 틀리게 옮기면 환각이다', () => {
+    const en = allowedFrom('Revenue $27.90 billion, charge $520 million, +/- $400 Million, quarter ending December 27, 2026, EPS $4.35 +/- $0.20, sales up 3 percent')
+    expect(measure([['a', '매출 $27.90 billion, 279억 달러, 비용 5.2억 달러, 4억 달러, 2026-12-27, EPS 0.20달러, 3% 증가']], en).unsupported).toBe(0)
+    expect(measure([['a', '매출 27.9억 달러']], en).unsupported).toBe(1)
+  })
   it('자료에 없는 숫자·날짜·단위 변환 숫자는 환각으로 센다', () => {
     const r = measure([['a', '목표 주가 400달러, 2027-01-30 발표, 매출 47.9십억 달러, RSI 45.4']], allowed)
     expect(r.examples.map((e) => e.raw)).toEqual(['2027-01-30', '400달러', '47.9'])

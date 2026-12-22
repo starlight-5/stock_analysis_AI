@@ -7,7 +7,7 @@
 
 | 시각 | 누가 | 하는 일 |
 |---|---|---|
-| 21:00 | GitHub Actions `ml-sync.yml` (Python) | FRED VIX·10년물, SEC 재무(point-in-time), 실적 발표 반응일 → DB |
+| 21:00 | GitHub Actions `ml-sync.yml` (Python) | FRED VIX·10년물, SEC 재무(point-in-time), 실적 발표 반응일, 실적 발표문의 회사 전망 → DB |
 | 22:10, 23:10, 00:10 ~ 05:10 매시 | Vercel Cron → `/api/cron/ml-daily` | 매번 남은 일을 이어서 (`daily_run` 에 진행 상태). 05:10 은 토론이 남아도 판단·메일까지 마친다 |
 
 한 번 호출(최대 300초) 안에서 하는 일:

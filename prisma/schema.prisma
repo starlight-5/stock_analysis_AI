@@ -203,6 +203,17 @@ model MlMacroContext {
   @@map("ml_macro_context")
 }
 
+/// 토론 자료 전용 회사 실적 전망 (8-K 실적 발표문의 전망 부분 원문, 없으면 빈 문자열). ml/scripts/sync_db.py 가 채운다.
+model MlOutlook {
+  ticker    String
+  filed     String
+  text      String
+  updatedAt DateTime @default(now())
+
+  @@id([ticker, filed])
+  @@map("ml_outlook")
+}
+
 /// SEC 재무 (point-in-time, 달력일별). GitHub Actions 의 Python 이 채운다 (ml/scripts/sync_sec.py).
 model MlFundamental {
   ticker     String

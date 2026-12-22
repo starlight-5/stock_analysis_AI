@@ -16,6 +16,7 @@ import { buildFactBrief } from '@/lib/agents/factBrief'
 import { toSeries } from '@/lib/agents/prepare'
 import { runDebate } from '@/lib/agents/debate'
 import type { MacroContext } from '@/lib/agents/macroEvents'
+import { fetchHeadlines } from '@/lib/agents/companyNews'
 import { ALL_TICKERS, isEtf } from './universe'
 import { addDays, easternNow, isFinalRun, tradeDate } from './dates'
 import { fetchWindow, RateLimited } from './tiingo'
@@ -303,16 +304,20 @@ function withDeadline<T>(job: Promise<T>, ms: number): Promise<T> {
 async function debateOne(date: string, ticker: string) {
   const [input] = await loadInputs(date, [ticker])
   if (!input) throw new Error('입력 없음')
-  const [pred, macro] = await Promise.all([
+  const [pred, macro, outlook, news] = await Promise.all([
     prisma.mlPrediction.findUnique({ where: { date_ticker: { date, ticker } } }),
     // ml-sync(UTC 21시)가 예측일 당일 또는 다음 날 날짜로 쓴다. 일주일보다 오래된 요약은 쓰지 않는다.
     prisma.mlMacroContext.findFirst({ where: { date: { lte: addDays(date, 1), gte: addDays(date, -7) } }, orderBy: { date: 'desc' } }),
+    // 참고 자료라 읽지 못해도 토론은 한다
+    prisma.mlOutlook.findFirst({ where: { ticker, filed: { lte: date } }, orderBy: { filed: 'desc' } }).catch(() => null),
+    isEtf(ticker) ? [] : fetchHeadlines(ticker),
   ])
   const { series, market } = toSeries(input)
   const brief = buildFactBrief({
     ticker, series, market, fundamentals: input.fundamentals,
     prediction: pred ? { up: pred.pUp, flat: pred.pFlat, down: pred.pDown } : null,
     macro: (macro?.data ?? null) as MacroContext | null,
+    outlook, news,
   })
   const d = await runDebate(brief)
   const json = (x: unknown) => x as Prisma.InputJsonValue
