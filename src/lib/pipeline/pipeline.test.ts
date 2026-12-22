@@ -3,7 +3,7 @@ import { addDays, easternNow, isFinalRun, seededRandom, tradeDate } from './date
 import { macroAsOf, valuation, type PriceLike } from './assemble'
 import { tripleBarrier } from './outcome'
 import { pickCandidates, pickDiscover, N_DISCOVER, type Prediction } from './predict'
-import { GROUPS } from './scorecard'
+import { GROUPS, techSignals } from './scorecard'
 import { scorecard, wilson, COST, type ScoreRow } from './scorecard'
 import { judge } from './forwardTest'
 import { mailHtml } from './mail'
@@ -142,5 +142,20 @@ describe('발굴 종목 토론', () => {
     expect(g('discover_agent')(r({ discover: true, source: 'discover', score: 2 }))).toBe(true)
     expect(g('agent_buy')(r({ source: 'discover', score: 2 }))).toBe(false)
     expect(g('agent_buy')(r({ source: 'random', score: 2 }))).toBe(true)
+  })
+  it('기술적 분석 신호는 종가 날짜로 맞추고, 같은 종가면 처음 만든 신호를 쓴다', () => {
+    const m = techSignals([
+      { asOf: '2026-12-18', ticker: 'GOOGL', signal: 'buy' }, { asOf: '2026-12-18', ticker: 'GOOGL', signal: 'watch' },
+      { asOf: '2026-12-21', ticker: 'BRK-B', signal: 'strong_buy' }, { asOf: null, ticker: 'X', signal: 'buy' },
+    ])
+    expect([...m]).toEqual([['2026-12-18|GOOGL', 'buy'], ['2026-12-21|BRK.B', 'strong_buy']])
+  })
+  it('기술적 분석 매수·관망·둘 다 매수 그룹', () => {
+    const r = (o: Partial<ScoreRow>): ScoreRow => ({ date: '2026-12-21', ticker: 'X', label: 1, exitReturn: 0.01, source: null, score: null, adxRule: false, ...o })
+    const hit = (o: Partial<ScoreRow>) => GROUPS.filter((x) => ['tech_buy', 'tech_watch', 'enter_tech_buy'].includes(x.key) && x.test(r(o))).map((x) => x.key)
+    expect(hit({ techSignal: 'strong_buy', verdict: 'enter' })).toEqual(['tech_buy', 'enter_tech_buy'])
+    expect(hit({ techSignal: 'watch', verdict: 'enter' })).toEqual(['tech_watch'])
+    expect(hit({ techSignal: 'buy', verdict: 'wait' })).toEqual(['tech_buy'])
+    expect(hit({ techSignal: null, verdict: 'enter' })).toEqual([])
   })
 })

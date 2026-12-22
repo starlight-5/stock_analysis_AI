@@ -7,6 +7,8 @@
  *  - 둘 다 동의              : dl_top 이면서 토론 점수 > 0
  *  - 무작위 4                : 그날 무작위로 뽑은 후보 (에이전트 효과를 재는 기준)
  *  - 무작위 중 에이전트 매수 : 무작위 후보 중 토론 점수 > 0 (딥러닝 도움 없이 에이전트만)
+ *  - 기술적 분석 매수·관망  : 그날 기술적 분석 추천(미국) 중 신호가 매수 / 관망인 종목
+ *  - 종합·기술적 분석 둘 다 매수 : '지금 진입'이면서 기술적 분석도 매수
  *  - ADX 추세 규칙           : ADX > 25 이고 +DI > −DI
  *  - 진입 판단 '지금 진입'   : verdict.ts 판정 (실시간 가격 조정 전)
  *  - SPY                     : SPY 한 종목을 같은 규칙으로 (시장 보유 대용)
@@ -26,6 +28,7 @@ export interface ScoreRow {
   adxRule: boolean
   verdict?: string | null    // enter | wait | avoid (판단 전 기록은 null)
   discover?: boolean         // 그날 발굴(오늘의 추천) 미국 종목이었는지 (토론 여부와 무관)
+  techSignal?: string | null // 그날 종가로 만든 기술적 분석 신호 (추천에 없었으면 null)
 }
 
 export interface ScoreLine {
@@ -40,6 +43,8 @@ export const COST = 0.002
 /** 판단에 필요한 최소 표본 — 거래일 60일(약 3개월) */
 export const MIN_DAYS = 60
 
+const techBuy = (r: ScoreRow) => r.techSignal === 'buy' || r.techSignal === 'strong_buy'
+
 export const GROUPS: { key: string; name: string; test: (r: ScoreRow) => boolean }[] = [
   { key: 'verdict_enter', name: "진입 판단 '지금 진입'", test: (r) => r.verdict === 'enter' },
   { key: 'dl_top', name: '딥러닝 상위 4', test: (r) => r.source === 'dl_top' },
@@ -50,10 +55,27 @@ export const GROUPS: { key: string; name: string; test: (r: ScoreRow) => boolean
   { key: 'random_agent', name: '무작위 중 에이전트 매수', test: (r) => r.source === 'random' && r.score !== null && r.score > 0 },
   { key: 'discover', name: '기술적 분석 추천 종목', test: (r) => r.discover === true },
   { key: 'discover_agent', name: '기술적 분석 추천 중 에이전트 매수', test: (r) => r.discover === true && r.score !== null && r.score > 0 },
+  { key: 'tech_buy', name: '기술적 분석 매수', test: techBuy },
+  { key: 'tech_watch', name: '기술적 분석 관망', test: (r) => r.techSignal === 'watch' },
+  { key: 'enter_tech_buy', name: "'지금 진입' + 기술적 분석 매수", test: (r) => r.verdict === 'enter' && techBuy(r) },
   { key: 'adx', name: 'ADX 추세 규칙', test: (r) => r.adxRule },
   { key: 'spy', name: 'SPY (같은 규칙)', test: (r) => r.ticker === 'SPY' },
   { key: 'all', name: '전체 종목 (기준선)', test: () => true },
 ]
+
+export interface TechRow { asOf: string | null; ticker: string; signal: string }
+/**
+ * 기술적 분석 추천 → 'YYYY-MM-DD|티커' 별 신호. asOf 는 신호를 만든 종가의 날짜라 예측일과 그대로 맞는다.
+ * 주말처럼 같은 종가로 여러 번 만들었으면 처음 것을 쓴다 (rows 는 만든 순서).
+ */
+export function techSignals(rows: TechRow[]): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const r of rows) {
+    const k = `${r.asOf}|${r.ticker.toUpperCase().replace('-', '.')}`
+    if (r.asOf && !out.has(k)) out.set(k, r.signal)
+  }
+  return out
+}
 
 /** 윌슨 95% 구간 */
 export function wilson(k: number, n: number, z = 1.96): [number, number] | null {

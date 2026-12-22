@@ -18,6 +18,7 @@ vi.mock('@/lib/prisma', () => {
       mlCandidate: { findMany: async () => [...cands] },
       mlDebateSummary: { findMany: async () => db.summaries.map((ticker) => ({ date: '2026-12-21', ticker, score: 1 })) },
       mlPrediction: none, mlOutcome: none, mlPrice: none,
+      $queryRaw: async () => [],
       $executeRaw: async () => { db.verdicts++; return 0 },
     },
   }

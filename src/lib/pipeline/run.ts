@@ -22,7 +22,7 @@ import { fetchWindow, RateLimited } from './tiingo'
 import { assembleInput, type FundRow, type MacroRow, type PriceLike } from './assemble'
 import { pickCandidates, pickDiscover, predictAll } from './predict'
 import { tripleBarrier } from './outcome'
-import { scorecard, type ScoreRow } from './scorecard'
+import { scorecard, techSignals, type ScoreRow, type TechRow } from './scorecard'
 import { sendMail, type MailData } from './mail'
 import { decideAll, VERDICT_VERSION } from './verdict'
 
@@ -399,13 +399,17 @@ export async function stepOutcomes(date: string, say: (s: string) => void) {
 }
 
 export async function loadScoreRows(): Promise<ScoreRow[]> {
-  const [outs, preds, cands, sums, runs] = await Promise.all([
+  const [outs, preds, cands, sums, runs, recs] = await Promise.all([
     prisma.mlOutcome.findMany(),
     prisma.mlPrediction.findMany({ select: { date: true, ticker: true, adxRule: true, verdict: true } }),
     prisma.mlCandidate.findMany(),
     prisma.mlDebateSummary.findMany({ select: { date: true, ticker: true, score: true } }),
     prisma.mlDailyRun.findMany({ select: { date: true, progress: true } }),
+    // snapshot 전체는 커서 기준일만 꺼낸다
+    prisma.$queryRaw<TechRow[]>`SELECT "snapshot"->>'asOfDate' AS "asOf", "ticker", "signal"
+      FROM "DailyRecommendation" WHERE "market" = 'US' ORDER BY "generatedAt"`,
   ])
+  const tech = techSignals(recs)
   const k = (x: { date: string; ticker: string }) => `${x.date}|${x.ticker}`
   const disc = new Set(runs.flatMap((r) => ((r.progress as Progress | null)?.discover ?? []).map((t) => `${r.date}|${t}`)))
   const pm = new Map(preds.map((x) => [k(x), x]))
@@ -415,6 +419,7 @@ export async function loadScoreRows(): Promise<ScoreRow[]> {
     date: o.date, ticker: o.ticker, label: o.label, exitReturn: o.exitReturn,
     source: cm.get(k(o))?.source ?? null, score: sm.get(k(o))?.score ?? null, adxRule: pm.get(k(o))?.adxRule ?? false,
     verdict: pm.get(k(o))?.verdict ?? null, discover: disc.has(k(o)),
+    techSignal: tech.get(k(o)) ?? null,
   }))
 }
 
