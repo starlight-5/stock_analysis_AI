@@ -1,7 +1,7 @@
 'use client'
 /**
  * AppNav
- * 넓은 화면: 위쪽 고정 막대 하나에 로고 · 탭(오늘/발굴/포지션/[타점/관리]) · 종목 검색 · 내 계정 메뉴.
+ * 넓은 화면: 위쪽 고정 막대 하나에 로고 · 탭(오늘/기술적 분석/포지션/[종합 분석/캘린더/관리]) · 종목 검색 · 내 계정 메뉴.
  * 좁은 화면(900px 이하): 위쪽 막대에는 로고·검색·계정만 두고, 탭은 아래 고정 막대로 옮긴다.
  * 로그인 화면과 비로그인 상태에서는 그리지 않는다.
  */
@@ -19,6 +19,7 @@ export default function AppNav() {
   const { data: session, status } = useSession()
   const isAdmin = !!(session?.user as { isAdmin?: boolean } | undefined)?.isAdmin
   const [activeCount, setActiveCount] = useState(0)
+  const [alertCount, setAlertCount] = useState(0)
   const [menu, setMenu] = useState(false)
 
   useEffect(() => {
@@ -28,6 +29,15 @@ export default function AppNav() {
       .then(d => { if (Array.isArray(d)) setActiveCount(d.filter((p: { status: string }) => p.status === 'active').length) })
       .catch(() => {})
   }, [pathname, status])
+
+  // 실적·지표 일정을 손봐야 하면 '캘린더'에 개수를 붙인다
+  useEffect(() => {
+    if (!isAdmin) return
+    fetch('/api/admin/calendar?alerts=1')
+      .then(r => r.json())
+      .then(d => setAlertCount(d.alerts?.length ?? 0))
+      .catch(() => {})
+  }, [isAdmin])
 
   useEffect(() => { setMenu(false) }, [pathname])
 
@@ -39,6 +49,7 @@ export default function AppNav() {
     { path: '/positions', label: '포지션', badge: activeCount || undefined },
     ...(isAdmin ? [
       { path: '/admin/ml', label: '종합 분석' },
+      { path: '/admin/calendar', label: '캘린더', badge: alertCount || undefined },
       { path: '/admin', label: '관리' },
     ] : []),
   ]
