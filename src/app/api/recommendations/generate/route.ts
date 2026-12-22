@@ -27,6 +27,9 @@ function sleep(ms: number) {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 
+/** 추천 기록 보관 기간 (달력일) */
+const KEEP_DAYS = 400
+
 function todayKST(): string {
   const kst = new Date(Date.now() + 9 * 60 * 60 * 1000)
   return kst.toISOString().slice(0, 10)
@@ -148,9 +151,9 @@ export async function GET(req: NextRequest) {
   const summary: Record<string, { ok: number; skip: number; fail: number }> = {}
 
   try {
-    // 7일 이전 데이터 삭제
+    // 보관 기간이 지난 추천 삭제. 성적표가 10거래일 뒤에 채점하고 포워드 테스트가 석 달이라 길게 남긴다 (한 해 약 60MB)
     const cutoff = new Date(Date.now() + 9 * 60 * 60 * 1000)
-    cutoff.setDate(cutoff.getDate() - 7)
+    cutoff.setDate(cutoff.getDate() - KEEP_DAYS)
     const cutoffDate = cutoff.toISOString().slice(0, 10)
     const deleted = await prisma.dailyRecommendation.deleteMany({
       where: { date: { lt: cutoffDate } },
