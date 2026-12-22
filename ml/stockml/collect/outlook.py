@@ -19,7 +19,7 @@ from ..universe import is_etf
 ARCHIVE = "https://www.sec.gov"
 MAX_CHARS = 1800
 MAX_LINE = 700
-_ACCESSION = re.compile(r"\d{10}-\d{2}-\d{6}")
+_ACCESSION = re.compile(r"(\d{10})-(\d{2})-(\d{6})")
 _EXHIBIT_PATH = re.compile(r"/Archives/edgar/data/\d+/\d+/[\w.-]+\.html?", re.I)
 
 _HEAD = re.compile(r"\b(outlook|guidance|financial targets|forecast|expectations)\b", re.I)
@@ -42,7 +42,8 @@ _STOP_STARTS = (
 )
 _CALL = re.compile(r"\b(will (host|hold|webcast|conduct)|to host)\b", re.I)
 _FWD = re.compile(r"\b(expects?|anticipates?|forecasts?|projects?|outlook|guidance|targets?|now sees|estimates?)\b", re.I)
-_NUM = re.compile(r"\d+(\.\d+)?\s?(%|percent|million|billion)|\$\s?\d|\b(low|mid|high)[- ](single|double|teens)|\bflat\b", re.I)
+_NUM = re.compile("|".join((
+    r"\d ?(%|percent|million|billion)", r"\$ ?\d", r"\b(low|mid|high)[- ](single|double|teens)", r"\bflat\b")), re.I)
 _FUTURE = re.compile(r"\b(20[2-9]\d|FY ?(20)?\d\d|full[- ]year|(first|second|third|fourth|next|current)[- ]quarter|Q[1-4])\b", re.I)
 _BOILER = re.compile(r"forward-looking|risks and uncertainties|differ materially|undue reliance|no obligation|non-gaap measure|reconcil|webcast", re.I)
 
@@ -154,11 +155,13 @@ def fetch(cik: int, accession: str, s: requests.Session, sleep_s: float = 0.15) 
         time.sleep(sleep_s)
         return r.text
 
-    # 주소에 들어가는 값은 SEC 공시 경로 형식일 때만 쓴다 (다른 곳으로 요청이 가지 않게)
-    if not _ACCESSION.fullmatch(accession):
+    # 주소는 숫자로 바꾼 값으로만 조립하고, 첨부 주소도 SEC 공시 경로일 때만 쓴다 (다른 곳으로 요청이 가지 않게)
+    m = _ACCESSION.fullmatch(accession)
+    if not m:
         raise ValueError("접수번호 형식이 아님")
-    base = f"{ARCHIVE}/Archives/edgar/data/{int(cik)}/{accession.replace('-', '')}/"
-    ex = exhibit_url(get(f"{base}{accession}-index.html"))
+    filer, year, seq = (int(x) for x in m.groups())
+    folder = f"{ARCHIVE}/Archives/edgar/data/{int(cik)}/{filer:010d}{year:02d}{seq:06d}"
+    ex = exhibit_url(get(f"{folder}/{filer:010d}-{year:02d}-{seq:06d}-index.html"))
     return extract(get(ARCHIVE + ex)) if ex and _EXHIBIT_PATH.fullmatch(ex) else ""
 
 

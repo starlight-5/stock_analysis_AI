@@ -49,5 +49,6 @@ def test_fetch_only_requests_sec_filing_paths():
 
     assert outlook.fetch(796343, "0000796343-26-000177", Fake(), 0) == ""
     assert len(calls) == 1
+    session = Fake()
     with pytest.raises(ValueError):
-        outlook.fetch(1, "../../x", Fake(), 0)
+        outlook.fetch(1, "../../x", session, 0)
