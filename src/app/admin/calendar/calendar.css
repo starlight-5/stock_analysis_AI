@@ -1,0 +1,51 @@
+.cal-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.cal-month { display: flex; align-items: center; gap: 8px; }
+.cal-month h2 { margin: 0 6px; font-size: 17px; font-weight: 600; min-width: 108px; text-align: center; }
+.cal-layout { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 18px; align-items: start; }
+
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; overflow: hidden;
+  background: var(--color-border-tertiary); border: 1px solid var(--color-border-secondary); border-radius: var(--radius-card); }
+.cal-week { padding: 8px 10px; font-size: 12px; color: var(--color-text-secondary); background: var(--color-background-primary); }
+.cal-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-height: 104px; padding: 8px;
+  background: var(--color-background-primary); border: 0; text-align: left; font: inherit; color: var(--color-text-primary); cursor: pointer; min-width: 0; }
+.cal-cell:hover { background: var(--color-background-secondary); }
+.cal-cell.on { background: var(--color-select); }
+.cal-cell.focusable:focus-visible { outline-offset: -2px; }
+.cal-blank, .cal-blank:hover { background: var(--color-background-tertiary); cursor: default; }
+.cal-num { font-size: 13px; line-height: 20px; min-width: 20px; text-align: center; margin-bottom: 2px; }
+.cal-cell.past .cal-num { color: var(--color-text-secondary); }
+.cal-cell.today .cal-num { background: var(--color-accent-primary); color: #fff; border-radius: 6px; padding: 0 4px; font-weight: 700; }
+.cal-tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 18px; font-weight: 600; padding: 0 6px; border-radius: 4px; }
+.cal-tag.macro { color: var(--color-info-text); background: var(--color-info-bg); }
+.cal-tag.fomc { color: var(--color-warning-text); background: var(--color-warning-bg); }
+.cal-tag.mine { color: var(--color-ok); background: rgba(63, 182, 139, .13); }
+.cal-more { font-size: 12px; color: var(--color-text-secondary); padding: 0 6px; }
+
+.cal-day { background: var(--color-background-primary); border: 1px solid var(--color-border-secondary); border-radius: var(--radius-card); padding: 16px 18px; }
+.cal-day h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
+.cal-day h3 span { margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--color-accent-light); }
+.cal-empty { margin: 0; font-size: 13px; color: var(--color-text-secondary); }
+.cal-macro { padding: 10px 0; border-top: 1px solid var(--color-border-tertiary); font-size: 13px; }
+.cal-macro b { font-size: 14px; color: var(--color-info-text); }
+.cal-macro b.fomc { color: var(--color-warning-text); }
+.cal-macro div { margin-top: 2px; }
+.cal-macro p { margin: 4px 0 0; color: var(--color-text-secondary); line-height: 1.5; }
+.cal-earn { padding: 12px 0; border-top: 1px solid var(--color-border-tertiary); }
+.cal-earn h4 { margin: 0 0 8px; font-size: 13px; font-weight: 500; color: var(--color-text-secondary); }
+.cal-earn > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.cal-tk { font: inherit; font-size: 13px; font-weight: 600; padding: 4px 9px; border-radius: 6px; cursor: pointer;
+  color: var(--color-text-primary); background: var(--color-background-secondary); border: 1px solid var(--color-border-secondary); }
+.cal-tk.mine { color: var(--color-ok); border-color: currentColor; }
+.cal-tk small { margin-left: 5px; font-size: 11px; font-weight: 500; color: var(--color-text-secondary); }
+.cal-note { margin: 16px 0 0; font-size: 13px; line-height: 1.6; color: var(--color-text-secondary); max-width: 72ch; }
+
+@media (max-width: 900px) {
+  .cal-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .cal-week { padding: 6px 0; text-align: center; }
+  .cal-cell { min-height: 74px; padding: 4px 2px; align-items: stretch; gap: 2px; }
+  .cal-num { font-size: 12px; margin-bottom: 0; align-self: center; }
+  .cal-tag { font-size: 10px; line-height: 15px; padding: 0 1px; text-align: center; }
+  .cal-more { font-size: 10px; padding: 0; text-align: center; }
+}

@@ -29,11 +29,18 @@ describe('금리·물가·고용 일정', () => {
     expect(out.fomc_next).toBe('2027-01-27, 37일 뒤')
     expect(out.unrate).toBe('4.0% (−0.1%p)')
     expect(out.payrolls).toBe('−6천 명')
-    expect(out.cpi_next).toContain('추정')
+    expect(out.cpi_next).toBe('2027-01-13, 23일 뒤')
+    expect(out.jobs_next).toBe('2027-01-08, 18일 뒤')
   })
-  it('요약이 없어도 FOMC 일정은 들어간다', () => {
+  it('공식 일정이 끝나면 직전 발표일로 추정한다', () => {
+    const out: Record<string, string> = {}
+    macroEventFacts((_s, id, _l, _v, text) => { out[id] = text }, '2027-12-20', { releases: { cpi: ['2027-12-10'] } })
+    expect(out.cpi_next).toContain('추정')
+    expect(out.jobs_next).toBeUndefined()
+  })
+  it('요약이 없어도 발표 일정은 들어간다', () => {
     const ids: string[] = []
     macroEventFacts((_s, id) => { ids.push(id) }, '2026-12-21', null)
-    expect(ids).toEqual(['fomc_next'])
+    expect(ids).toEqual(['fomc_next', 'cpi_next', 'jobs_next'])
   })
 })

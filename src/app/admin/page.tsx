@@ -8,6 +8,8 @@ import { useEffect, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import { useRouter } from 'next/navigation'
 import { PageShell, SegTabs } from '@/components/ui'
+import CalendarAlerts from '@/components/CalendarAlerts'
+import type { CalAlert } from '@/lib/calendar/alerts'
 
 type AccessRequest = {
   id:          string
@@ -77,6 +79,7 @@ export default function AdminPage() {
   const [users,    setUsers]    = useState<UserRow[]>([])
   const [loading,  setLoading]  = useState(true)
   const [error,    setError]    = useState<string | null>(null)
+  const [alerts,   setAlerts]   = useState<CalAlert[]>([])
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('all')
 
   useEffect(() => {
@@ -100,6 +103,8 @@ export default function AdminPage() {
       }
     }
     doFetch()
+    // 일정 알림은 못 받아도 관리 화면은 그대로 쓴다
+    fetch('/api/admin/calendar?alerts=1').then(r => r.json()).then(d => setAlerts(d.alerts ?? [])).catch(() => {})
   }, [status, router])
 
   const handleDeleteUser = async (userId: string) => {
@@ -180,6 +185,7 @@ export default function AdminPage() {
         border: '1px solid var(--color-border-secondary)', background: 'var(--color-background-secondary)', color: 'var(--color-text-primary)',
       }}>종합 분석·토론 기록</button>}
     >
+      <CalendarAlerts alerts={alerts} />
       {pending.length > 0 && (
         <section style={sheet}>
           {pending.map((req, i) => (

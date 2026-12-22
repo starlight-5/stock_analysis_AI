@@ -3,8 +3,9 @@
  *
  * - 값: ml_macro_context (FRED, GitHub Actions 의 ml-sync 가 매일 채움). 모델 입력이 아니라 토론 자료 전용.
  * - FOMC: 연준 공식 일정 (federalreserve.gov/monetarypolicy/fomccalendars.htm, 2026-12-21 확인). 결정 발표일(회의 둘째 날).
- * - CPI·고용 다음 발표일: FRED 가 앞으로의 날짜를 주지 않아 직전 발표일로 추정한다 (자료에 '추정'으로 적는다).
+ * - CPI·고용 다음 발표일: 공식 일정(lib/calendar/schedule.ts). 일정이 끝났으면 직전 발표일로 추정하고 '추정'으로 적는다.
  */
+import { CPI, JOBS } from '@/lib/calendar/schedule'
 
 export interface MacroContext {
   fed?: { upper: number; lower: number; asOf: string; lastChange?: { date: string; delta: number } }
@@ -93,14 +94,13 @@ export function macroEventFacts(add: Add, asOf: string, m: MacroContext | null |
     `${fmt(m.unrate.value, 1)}% (${signed(m.unrate.value - m.unrate.prev, 1)}%p)`)
   if (m?.payrolls) add(sec, 'payrolls', `비농업 고용 전월 대비 (${m.payrolls.month}, 천 명)`, m.payrolls.change,
     `${signed(m.payrolls.change, 0)}천 명`)
-  const lastCpi = m?.releases?.cpi?.[0]
-  if (lastCpi) {
-    const d = nextCpi(lastCpi, asOf)
-    add(sec, 'cpi_next', '다음 CPI 발표까지 (달력일, 추정)', daysBetween(asOf, d), `${d} 무렵, 약 ${daysBetween(asOf, d)}일 뒤 (추정)`)
+  const release = (id: string, name: string, dates: string[], last: string | undefined, guess: typeof nextCpi) => {
+    const official = dates.find((d) => d > asOf)
+    const d = official ?? (last ? guess(last, asOf) : null)
+    if (!d) return
+    const n = daysBetween(asOf, d)
+    add(sec, id, `다음 ${name} 발표까지 (달력일${official ? '' : ', 추정'})`, n, official ? `${d}, ${n}일 뒤` : `${d} 무렵, 약 ${n}일 뒤 (추정)`)
   }
-  const lastJobs = m?.releases?.jobs?.[0]
-  if (lastJobs) {
-    const d = nextJobs(lastJobs, asOf)
-    add(sec, 'jobs_next', '다음 고용지표 발표까지 (달력일, 추정)', daysBetween(asOf, d), `${d} 무렵, 약 ${daysBetween(asOf, d)}일 뒤 (추정)`)
-  }
+  release('cpi_next', 'CPI', CPI, m?.releases?.cpi?.[0], nextCpi)
+  release('jobs_next', '고용지표', JOBS, m?.releases?.jobs?.[0], nextJobs)
 }
