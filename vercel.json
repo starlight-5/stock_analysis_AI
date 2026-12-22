@@ -6,6 +6,8 @@
     { "path": "/api/cron/ml-daily", "schedule": "10 0 * * 2-6" },
     { "path": "/api/cron/ml-daily", "schedule": "10 1 * * 2-6" },
     { "path": "/api/cron/ml-daily", "schedule": "10 2 * * 2-6" },
-    { "path": "/api/cron/ml-daily", "schedule": "10 3 * * 2-6" }
+    { "path": "/api/cron/ml-daily", "schedule": "10 3 * * 2-6" },
+    { "path": "/api/cron/ml-daily", "schedule": "10 4 * * 2-6" },
+    { "path": "/api/cron/ml-daily", "schedule": "10 5 * * 2-6" }
   ]
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, easternNow, seededRandom, tradeDate } from './dates'
+import { addDays, easternNow, isFinalRun, seededRandom, tradeDate } from './dates'
 import { macroAsOf, valuation, type PriceLike } from './assemble'
 import { tripleBarrier } from './outcome'
 import { pickCandidates, pickDiscover, N_DISCOVER, type Prediction } from './predict'
@@ -14,6 +14,13 @@ describe('거래일 계산', () => {
     expect(tradeDate(new Date('2026-12-22T02:10:00Z'))).toBe('2026-12-21') // 월 21:10 ET
     expect(tradeDate(new Date('2026-12-21T15:00:00Z'))).toBe('2026-12-18') // 월 10시 ET → 금
     expect(tradeDate(new Date('2026-12-19T23:10:00Z'))).toBe('2026-12-18') // 토
+  })
+  it('마지막 예약 실행(UTC 05:10)부터 마무리 실행', () => {
+    expect(isFinalRun('2026-12-21', new Date('2026-12-22T04:59:00Z'))).toBe(false)
+    expect(isFinalRun('2026-12-21', new Date('2026-12-22T05:10:00Z'))).toBe(true)
+    // 마지막 예약 실행도 같은 거래일을 다룬다 (겨울·여름)
+    expect(tradeDate(new Date('2026-12-22T05:59:00Z'))).toBe('2026-12-21')
+    expect(tradeDate(new Date('2026-07-02T05:59:00Z'))).toBe('2026-07-01')
   })
   it('서머타임', () => {
     expect(easternNow(new Date('2026-07-01T21:30:00Z'))).toEqual({ date: '2026-07-01', hour: 17 })
